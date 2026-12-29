@@ -276,10 +276,17 @@ export function Preview({ file, rotate }: { file?: Entry; rotate: () => void }) 
   return (
     <section className={'preview' + (full ? ' full' : '') + (dim ? ' dim' : '')}>
       <div className="row preview-tools">
-        <h2>
-          <Eye />
-          {t.preview}
-        </h2>
+        <div className="preview-title">
+          <h2>
+            <Eye />
+            {t.preview}
+          </h2>
+          {file && (
+            <bdi className="truncate" title={newName(file)}>
+              {newName(file)}
+            </bdi>
+          )}
+        </div>
         <div className="cluster">
           <Tool label={t.zoomOut} disabled={off || zoom <= 25} onClick={() => setZoom(zoom - 25)}>
             <Minus />

@@ -81,7 +81,7 @@ async function addCourse(p: Page, name = 'Analyse') {
   await p.getByLabel('Course name').fill(name)
   await p.getByLabel('Course name').press('Enter')
 }
-test('courses, new types, selection, moves and typing guards', async ({ page: p }) => {
+test('courses, new categories, selection, moves and typing guards', async ({ page: p }) => {
   await sample(p)
   await addCourse(p)
   await addCourse(p, 'Mécanique')
@@ -98,11 +98,13 @@ test('courses, new types, selection, moves and typing guards', async ({ page: p 
   await expect(p.locator('.branches .nav').nth(1)).toContainText('3')
   await p.keyboard.press('Control+a')
   await expect(p.locator('.selected')).toHaveCount(4)
-  await button(p, 'Add file type').click()
-  await p.getByLabel('File type name').pressSequentially('Lab1')
-  await p.getByLabel('File type name').press('Enter')
+  await button(p, 'Filter').click()
+  await button(p, 'Add category').click()
+  await p.getByLabel('Category name').pressSequentially('Lab1')
+  await p.getByLabel('Category name').press('Enter')
   await expect(p.locator('.course-count').first()).toHaveText('1')
   await button(p, 'Move').click()
+  await button(p, 'Course & category').click()
   await p.locator('dialog select').last().selectOption('Lab1')
   await p.locator('dialog button.primary').click()
   await expect(rows.first()).toContainText('Lab1')
@@ -129,7 +131,7 @@ test('F2 validation, advance, click order, reorder, numbering and solution links
   await editor.fill('رياضيات')
   await editor.press('Enter')
   await expect(rows.first()).toContainText('رياضيات.pdf')
-  await expect(editor).toHaveValue('sol1')
+  await expect(editor).toHaveValue('Analyse_TD1_solution')
   await editor.press('Escape')
   await rows.nth(3).click()
   await rows.nth(0).click({ modifiers: ['Control'] })
@@ -238,7 +240,7 @@ test('merge reorders PDF and image pages and undo restores the sources', async (
   const sheets = p.locator('.sheets .order-row')
   await expect(sheets).toHaveCount(4)
   await sheets.last().dragTo(sheets.first())
-  await expect(sheets.first()).toContainText('3.png')
+  await expect(sheets.first()).toContainText('Analyse_cours1.png')
   await p.getByLabel('PDF name').fill('Notes')
   await p.locator('dialog input[type=checkbox]').uncheck()
   await button(p, 'Create PDF').click()
@@ -303,14 +305,18 @@ test('IndexedDB restores bytes, ordered selection, courses and history, and clea
   await button(p, 'Export ZIP').click()
   const zip = await exportZip(p)
   expect(
-    (await PDFDocument.load(await zip.file('Analyse/other/td1.pdf')!.async('uint8array'))).getPageCount(),
+    (
+      await PDFDocument.load(await zip.file('Analyse/other/Analyse_TD1.pdf')!.async('uint8array'))
+    ).getPageCount(),
   ).toBe(2)
-  await button(p, 'Clear session').click()
+  await button(p, 'Exit sample').click()
   await p.locator('button.destructive').click()
   await expect(button(p, 'Try sample files')).toBeVisible()
   await p.reload()
   await expect(button(p, 'Try sample files')).toBeVisible()
-  await expect(button(p, 'Undo')).toBeDisabled()
+  await expect(button(p, 'Undo')).toHaveCount(0)
+  await p.keyboard.press('Control+z')
+  await expect(button(p, 'Try sample files')).toBeVisible()
   await expect(p.locator('.course')).toHaveCount(0)
   expect(
     await p.evaluate(
@@ -440,7 +446,7 @@ test('500 PDFs stay virtualized through fast scrolling, sorting, batch edits and
   await expect(p.locator('.file-row').last()).toContainText('td1.pdf')
   expect(await p.locator('.file-row').count()).toBeLessThan(20)
   await button(p, 'Sort').click()
-  await button(p, 'Name (A–Z)').click()
+  await button(p, 'Original name (A–Z)').click()
   await expect(p.locator('.file-row').last()).toContainText('td500.pdf')
   await p.keyboard.press('Control+a')
   await expect(p.locator('.actions')).toContainText('500 selected')
@@ -538,6 +544,162 @@ async function newFolder(p: Page, name: string) {
   await button(p, 'Save').click()
 }
 
+test('a first visit offers help, folder setup and a sample that demonstrates the ZIP', async ({
+  page: p,
+}) => {
+  await expect(p.locator('h1')).toContainText('Organize your course files')
+  await expect(p.locator('aside, .preview, .toolbar')).toHaveCount(0)
+  await button(p, 'How it works').click()
+  await expect(p.locator('dialog')).toContainText('across courses')
+  await button(p, 'Keyboard shortcuts').click()
+  await expect(p.locator('dialog')).toContainText('Rename selection')
+  await p.keyboard.press('Escape')
+  await button(p, 'Set up folders first').click()
+  await newFolder(p, 'Semester')
+  await expect(folderRow(p, 'Semester')).toBeVisible()
+  await button(p, 'Undo').click()
+  await button(p, 'Back to start').click()
+  await sample(p)
+  await button(p, 'Auto-organize').click()
+  await expect(p.locator('.file-row').first()).toContainText('Linked to Analyse_TD1_solution.jpg')
+  await button(p, '1 in Others').click()
+  await expect(p.locator('.file-row')).toContainText('54547256.png')
+  await button(p, 'Approve & review ZIP').click()
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toEqual([
+    'Analyse/td/Analyse_TD1.pdf',
+    'Analyse/solution/Analyse_TD1_solution.jpg',
+    'Analyse/cours/Analyse_cours1.png',
+    'Others/54547256.png',
+  ])
+})
+
+test('category filters narrow the current view without moving files or limiting export', async ({
+  page: p,
+}) => {
+  await upload(p, ['Analyse_exam.pdf', 'Algebra_exam.png', 'Analyse_TD1.png'])
+  await button(p, 'Auto-organize').click()
+  await button(p, 'Approve & review ZIP').click()
+  await button(p, 'Cancel').click()
+  const rows = p.locator('.file-row')
+  const choose = async (name: string) => {
+    await button(p, 'Filter').click()
+    await p.locator('.toolbar .popup').getByRole('button', { name, exact: true }).click()
+  }
+  await expect(p.locator('aside')).not.toContainText('File types')
+  await choose('Exam')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Analyse / exam')
+  await expect(rows.last()).toContainText('Algebra / exam')
+  await choose('Images')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Algebra_exam.png')
+  await button(p, 'Export ZIP').click()
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toEqual([
+    'Analyse/exam/Analyse_exam.pdf',
+    'Algebra/exam/Algebra_exam.png',
+    'Analyse/td/Analyse_TD1.png',
+  ])
+  await choose('TDs without a solution')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Analyse_TD1.png')
+  await button(p, 'Remove filter TDs without a solution').click()
+  await expect(rows).toHaveCount(2)
+  await button(p, 'Remove filter Images').click()
+  await choose('Exam')
+  await button(p, 'Remove filter Exam').click()
+  await expect(rows).toHaveCount(3)
+  await rows.first().locator('.folder-link').click()
+  await expect(p.locator('h1')).toContainText('Analyse / exam')
+  await button(p, 'Back to Analyse').click()
+  await expect(rows).toHaveCount(2)
+  await choose('Exam')
+  await expect(rows).toHaveCount(1)
+  await p.getByPlaceholder(/Search files/).fill('missing')
+  await button(p, 'Clear filters').click()
+  await expect(p.locator('h1')).toContainText('Analyse')
+  await expect(rows).toHaveCount(2)
+  await button(p, 'Back to All files').click()
+  await expect(rows).toHaveCount(3)
+})
+
+test('Move creates a new folder and moves the checked files as a single undoable change', async ({
+  page: p,
+}) => {
+  await upload(p, ['one.txt', 'two.txt', 'three.txt'])
+  const rows = p.locator('.file-row')
+  await rows.first().getByRole('checkbox').check()
+  await rows.last().getByRole('checkbox').check()
+  await button(p, 'Move').click()
+  await p.getByLabel('Folder name').fill('Reading')
+  await p.locator('dialog button.primary').click()
+  await expect(folderRow(p, 'Reading').locator('.folder-count')).toHaveText('2')
+  await expect(rows.nth(1)).toContainText('Unsorted')
+  await button(p, 'Undo').click()
+  await expect(folderRow(p, 'Reading')).toHaveCount(0)
+  await expect(folderRow(p, 'Unsorted').locator('.folder-count')).toHaveText('3')
+})
+
+test('a course and category added inside Move are selected for the current files', async ({ page: p }) => {
+  await upload(p, ['report.txt'])
+  await button(p, 'Move').click()
+  await button(p, 'Course & category').click()
+  const move = p.getByRole('dialog', { name: 'Move 1 file' })
+  await move.getByRole('button', { name: 'Add course' }).click()
+  await p.getByLabel('Course name').fill('Biology')
+  await p.getByLabel('Course name').press('Enter')
+  await expect(move.getByRole('combobox', { name: 'Course' }).locator('option:checked')).toHaveText('Biology')
+  await move.getByRole('button', { name: 'Add category' }).click()
+  await p.getByLabel('Category name').fill('Lab')
+  await p.getByLabel('Category name').press('Enter')
+  await expect(move.getByRole('combobox', { name: 'Category' })).toHaveValue('Lab')
+  await move.getByRole('button', { name: 'Move', exact: true }).click()
+  await expect(p.locator('.file-row')).toContainText('Biology / Lab')
+  await button(p, 'Export ZIP').click()
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toEqual(['Biology/Lab/report.txt'])
+})
+
+test('adding personal files ends sample guidance and keeps the normal clear confirmation', async ({
+  page: p,
+}) => {
+  await sample(p)
+  await expect(button(p, 'Exit sample')).toBeVisible()
+  await p.locator('input[type=file]').first().setInputFiles(file('notes.txt'))
+  await expect(button(p, 'Exit sample')).toHaveCount(0)
+  await button(p, 'Clear session').click()
+  await expect(p.locator('dialog')).toContainText('Remove all files')
+  await button(p, 'Cancel').click()
+  await expect(p.locator('.file-row')).toHaveCount(5)
+})
+
+test('phone layout switches between folders, files and preview without horizontal scrolling', async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 375, height: 740 })
+  await sample(p)
+  const noOverflow = async () => {
+    expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  }
+  await noOverflow()
+  await expect(p.locator('aside')).toBeHidden()
+  await button(p, 'Preview Analyse_TD1.pdf').click()
+  await expect(p.locator('.paper canvas').first()).toHaveAttribute('width', /[1-9]/)
+  await button(p, 'Folders').click()
+  await expect(p.locator('aside')).toBeVisible()
+  await folderRow(p, 'Unsorted').locator('.course-title').click()
+  await expect(p.locator('h1')).toContainText('Unsorted')
+  await p.getByRole('checkbox', { name: 'Select all' }).check()
+  await noOverflow()
+  await button(p, 'Auto-organize').click()
+  await noOverflow()
+  await button(p, 'Cancel preview').click()
+  await button(p, 'Export ZIP').click()
+  await expect(p.locator('dialog button.primary')).toBeVisible()
+  await noOverflow()
+})
+
 test('dark mode and checked boxes survive previews, navigation, filters, edits and reload', async ({
   page: p,
 }) => {
@@ -552,7 +714,7 @@ test('dark mode and checked boxes survive previews, navigation, filters, edits a
   await p.getByPlaceholder(/Search files/).fill('nothingmatches')
   await expect(p.locator('.picked-count')).toContainText('2 outside this view')
   await button(p, 'Show checked files').click()
-  await expect(rows.first()).toContainText('3.png')
+  await expect(rows.first()).toContainText('Analyse_cours1.png')
   await expect(rows).toHaveCount(2)
   await addCourse(p)
   await p.keyboard.press('1')
@@ -679,12 +841,12 @@ test('auto-organize preview supports edit, cancel, reload, approval and single-s
 })
 test('merge controls rotate images independently without rotating sources', async ({ page: p }, info) => {
   await sample(p)
-  await p.getByRole('checkbox', { name: 'Select sol1.jpg' }).check()
-  await p.getByRole('checkbox', { name: 'Select 3.png' }).check()
+  await p.getByRole('checkbox', { name: 'Select Analyse_TD1_solution.jpg' }).check()
+  await p.getByRole('checkbox', { name: 'Select Analyse_cours1.png' }).check()
   await button(p, 'Merge').click()
-  await button(p, 'Rotate image sol1.jpg').click()
-  await button(p, 'Rotate image 3.png').click()
-  await button(p, 'Rotate image 3.png').click()
+  await button(p, 'Rotate image Analyse_TD1_solution.jpg').click()
+  await button(p, 'Rotate image Analyse_cours1.png').click()
+  await button(p, 'Rotate image Analyse_cours1.png').click()
   await p.screenshot({ path: info.outputPath('image-merge.png') })
   await button(p, 'Create PDF').click()
   await expect(p.locator('.file-row')).toHaveCount(5)

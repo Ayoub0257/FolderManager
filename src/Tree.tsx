@@ -7,8 +7,9 @@ import {
   Files,
   FileText,
   GraduationCap,
+  BookMarked,
+  BookPlus,
   Inbox,
-  Plus,
   ChevronDown,
   ChevronRight,
   Folder,
@@ -53,6 +54,20 @@ interface TreeProps {
   openFile: (file: Entry, ctrl: boolean, shift: boolean) => void
   renameFile: (file: Entry, value: string) => void
   draft: boolean
+  tools: ReactNode
+}
+
+export function CategoryIcon({ type }: { type: string }) {
+  const icons = {
+    cours: BookOpen,
+    td: ClipboardList,
+    solution: CircleCheck,
+    exam: GraduationCap,
+    other: FileText,
+  }
+  const builtin = Object.hasOwn(icons, type)
+  const Icon = builtin ? icons[type as keyof typeof icons] : Tag
+  return <Icon size={16} className={'type-' + (builtin ? type : 'other')} />
 }
 
 export function Tree({
@@ -72,22 +87,19 @@ export function Tree({
   openFile,
   renameFile,
   draft,
+  tools,
 }: TreeProps) {
   const [target, hover] = useState('')
   const [editing, edit] = useState('')
-  const [showTypes, types] = useState(true)
   const checkedSet = new Set(checked)
   const n = work.files.length
   const assigned = n - (tree.counts.get(loose) || 0)
   function drop(id: string | null, dest?: Destination) {
-    const tag = id || (dest ? 'type-' + dest.type : 'root')
+    const tag = id || 'root'
     return {
       'data-active': target === tag,
       onDragOver: (e: DragEvent) => {
-        if (
-          !(dest && e.dataTransfer.types.includes(dragType)) &&
-          !(e.dataTransfer.types.includes(folderDrag) && (id !== null || !dest))
-        )
+        if (!(dest && e.dataTransfer.types.includes(dragType)) && !e.dataTransfer.types.includes(folderDrag))
           return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
@@ -103,24 +115,19 @@ export function Tree({
         if (!data && !folder) return
         e.preventDefault()
         e.stopPropagation()
-        if (folder && (id !== null || !dest)) moveFolder(folder, id)
+        if (folder) moveFolder(folder, id)
         else if (data && dest) onMove(JSON.parse(data), dest)
       },
     }
   }
   function nav(s: Scope, label: string, icon: ReactNode, count: number) {
-    const current =
-      !scope.folder &&
-      !scope.course &&
-      scope.course !== null &&
-      s.special === scope.special &&
-      s.type === scope.type
+    const current = !scope.folder && scope.course === undefined && s.special === scope.special
     return (
       <button
         key={label}
         className={'nav' + (current ? ' current' : '')}
         onClick={() => navigate(s)}
-        {...(s.type ? drop(null, s) : {})}
+        aria-current={current ? 'page' : undefined}
       >
         {icon}
         <bdi className="truncate">{label}</bdi>
@@ -185,7 +192,7 @@ export function Tree({
     if (
       draft &&
       !count &&
-      (node.type || id === loose || node.imported) &&
+      (id === loose || node.imported) &&
       !tree.children.get(id)?.some((c) => !c.imported)
     )
       return null
@@ -196,7 +203,7 @@ export function Tree({
       scope.folder === id ||
       (!scope.folder &&
         ((course && scope.course === id && !scope.type) || (id === loose && scope.course === null)))
-    const Icon = id === loose ? Inbox : open ? FolderOpen : Folder
+    const Icon = id === loose ? Inbox : course ? BookMarked : open ? FolderOpen : Folder
     return (
       <div key={id} className="tree-node">
         <div
@@ -217,11 +224,16 @@ export function Tree({
           }}
           {...drop(id, tree.destination(id))}
         >
-          <Tool label={(open ? t.collapseCourse : t.expandCourse) + label} onClick={change}>
-            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </Tool>
+          {count || tree.children.get(id)?.length ? (
+            <Tool label={(open ? t.collapseCourse : t.expandCourse) + label} onClick={change}>
+              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </Tool>
+          ) : (
+            <span className="tree-indent" />
+          )}
           <button
             className="course-title"
+            aria-current={active ? 'page' : undefined}
             title={tree.path(id)}
             onClick={() => {
               navigate({ folder: id })
@@ -231,7 +243,7 @@ export function Tree({
               if (id !== loose) rename()
             }}
           >
-            <Icon size={16} />
+            {type ? <CategoryIcon type={type} /> : <Icon size={16} />}
             <bdi className="truncate">{label}</bdi>
             {index >= 0 && index < 9 && <kbd>{index + 1}</kbd>}
           </button>
@@ -240,6 +252,7 @@ export function Tree({
             <Menu
               label={(course ? t.courseMenu : t.folderMenu) + label}
               className="tool"
+              align="floating"
               items={[
                 {
                   label: course ? t.renameCourse : t.renameFolder,
@@ -278,7 +291,7 @@ export function Tree({
     )
   }
   return (
-    <aside>
+    <aside aria-label={t.browse}>
       <div className="group library">
         {nav({}, t.all, <Files />, n)}
         {nav({ special: 'duplicates' }, t.duplicates, <Copy />, duplicates)}
@@ -286,46 +299,29 @@ export function Tree({
       </div>
       <div className="group explore">
         <h4 {...drop(null)}>
-          {draft ? t.proposed : t.explorer}
-          <div className="cluster">
-            <Tool
-              label={t.newFolder}
-              onClick={() => editFolder({ kind: 'create', parent: scope.folder || null })}
-            >
-              <FolderPlus size={16} />
-            </Tool>
-            <Tool label={t.collapseAll} onClick={() => toggle([])}>
-              <ChevronsDownUp size={16} />
-            </Tool>
-          </div>
-        </h4>
-        <div className="tree-scroll">{(tree.children.get(null) || []).map(renderNode)}</div>
-        <button className="add-course" onClick={() => setup({ kind: 'add' })}>
-          <Plus />
-          {t.addCourse}
-        </button>
-      </div>
-      <div className="group type-list">
-        <h4>
-          <button className="section-toggle" onClick={() => types(!showTypes)}>
-            {t.fileTypes}
-            {showTypes ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          </button>
-          <Tool label={t.addType} onClick={() => setup({ kind: 'type' })}>
-            <Plus />
+          {t.folders}
+          <Tool label={t.collapseAll} onClick={() => toggle([])}>
+            <ChevronsDownUp size={16} />
           </Tool>
         </h4>
-        {showTypes &&
-          work.types.map((type, i) => {
-            const Icon = [BookOpen, ClipboardList, CircleCheck, GraduationCap, FileText][i] || Tag
-            return nav(
-              { type },
-              typeLabel(type),
-              <Icon className={'type-' + (i < 5 ? type : 'other')} />,
-              work.files.filter((f) => f.type === type).length,
-            )
-          })}
+        <div className="tree-scroll">{(tree.children.get(null) || []).map(renderNode)}</div>
+        <div className="create-actions">
+          <button onClick={() => editFolder({ kind: 'create', parent: scope.folder || null })}>
+            <FolderPlus size={16} />
+            {t.newFolder}
+          </button>
+          <button onClick={() => setup({ kind: 'add' })}>
+            <BookPlus size={16} />
+            {t.addCourse}
+          </button>
+        </div>
       </div>
+      {!!n && (
+        <div className="group utilities">
+          <h4>{t.tools}</h4>
+          {tools}
+        </div>
+      )}
       {!!n && (
         <div className="progress">
           <div className="row">

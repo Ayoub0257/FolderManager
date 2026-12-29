@@ -26,6 +26,7 @@ export interface Folder {
   imported?: boolean
 }
 export interface Workspace {
+  sample?: boolean
   files: Entry[]
   courses: Course[]
   types: string[]

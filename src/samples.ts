@@ -22,10 +22,12 @@ export async function samples() {
     }
     p.drawText(i + ' / 2', { x: 435, y: 32, size: 11 })
   }
-  const result = [entry('td1.pdf', new Blob([new Uint8Array(await pdf.save())], { type: 'application/pdf' }))]
+  const result = [
+    entry('Analyse_TD1.pdf', new Blob([new Uint8Array(await pdf.save())], { type: 'application/pdf' })),
+  ]
   for (const [name, heading] of [
-    ['sol1.jpg', s.solution],
-    ['3.png', s.notes],
+    ['Analyse_TD1_solution.jpg', s.solution],
+    ['Analyse_cours1.png', s.notes],
     ['54547256.png', s.graph],
   ]) {
     const sheet = document.createElement('canvas')

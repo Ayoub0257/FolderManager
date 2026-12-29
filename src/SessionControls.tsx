@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CircleCheck, LoaderCircle, TriangleAlert, Trash2 } from 'lucide-react'
+import { CircleCheck, LoaderCircle, TriangleAlert, Trash2, LogOut } from 'lucide-react'
 import { t } from './text'
 import type { History } from './history'
 import type { Session, View } from './session'
@@ -10,11 +10,13 @@ export function SessionControls({
   history,
   view,
   reset,
+  empty,
 }: {
   store?: Session
   history: History
   view: View
   reset: () => void
+  empty: boolean
 }) {
   const [status, show] = useState(store ? t.saved : t.noStorage)
   const [confirm, ask] = useState(false)
@@ -61,6 +63,9 @@ export function SessionControls({
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [ok, history])
+  if (empty && (ok || saving)) return null
+  const sample = history.present.sample
+  const action = sample ? t.exitSample : t.clear
   return (
     <>
       <span role="status" className={'status ' + (ok || saving ? '' : 'danger')}>
@@ -69,18 +74,18 @@ export function SessionControls({
       </span>
       <i className="divider" />
       <button className="tool shortcut" onClick={() => ask(true)}>
-        <Trash2 />
-        {t.clear}
+        {sample ? <LogOut /> : <Trash2 />}
+        {action}
       </button>
       {confirm && (
-        <Dialog title={t.clearTitle} close={() => !busy && ask(false)}>
-          <p>{store ? t.clearHint : t.memoryHint}</p>
+        <Dialog title={sample ? t.exitTitle : t.clearTitle} close={() => !busy && ask(false)}>
+          <p>{sample ? t.exitHint : store ? t.clearHint : t.memoryHint}</p>
           <div className="end">
             <button className="btn" disabled={busy} onClick={() => ask(false)}>
               {t.cancel}
             </button>
             <button className="btn destructive" disabled={busy} onClick={clear}>
-              {t.clear}
+              {action}
             </button>
           </div>
         </Dialog>

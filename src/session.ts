@@ -26,6 +26,15 @@ export const defaultView = (): View => ({
   widths: [0, 0],
 })
 
+// Earlier sessions stored their missing-solution view in the format dropdown.
+function restoreFilter(view: Pick<View, 'scope' | 'filter'>) {
+  const previous: string = view.filter
+  if (previous === 'missing' || previous === 'missingExam') {
+    view.scope = { ...view.scope, type: undefined, missing: previous === 'missing' ? 'td' : 'exam' }
+    view.filter = 'all'
+  }
+}
+
 type Meta = Omit<Entry, 'blob'>
 type Snapshot = Omit<Workspace, 'files'> & { files: Meta[] }
 interface TimelineData {
@@ -136,7 +145,10 @@ export class Session {
     const contents = new Map<string, Blob>(keys.result.map((k, i) => [String(k), values.result[i]]))
     this.ids = new Set(contents.keys())
     this.saved = history.result ? unpack(history.result, contents) : fresh()
-    return { history: this.saved, view: (view.result as View) || defaultView(), store: this }
+    const restored = (view.result as View) || defaultView()
+    restoreFilter(restored)
+    if (restored.previous) restoreFilter(restored.previous)
+    return { history: this.saved, view: restored, store: this }
   }
 
   // IndexedDB serializes these transactions. Never let a stale tab overwrite another tab's edits.

@@ -2,8 +2,10 @@ import { key, type Entry, type Workspace } from './model'
 import { t } from './text'
 
 export type Destination = { course?: string | null; type?: string; folder?: string }
-export type Scope = Destination & { special?: 'duplicates' | 'selection' }
+export type Scope = Destination & { special?: 'duplicates' | 'selection'; missing?: 'td' | 'exam' }
 export const typeLabel = (type: string) => (Object.hasOwn(t.defaultTypes, type) ? t.defaultTypes[type] : type)
+export const categoryLabel = (type: string) =>
+  type === 'td' ? t.exercises : type === 'cours' ? t.lectureNotes : typeLabel(type)
 
 export function inScope(file: Entry, scope: Scope) {
   return (

@@ -15,6 +15,9 @@ import { organizeByName } from './auto'
 import { useSelection } from './selection'
 import {
   ChevronDown,
+  ArrowLeft,
+  CircleHelp,
+  Folder,
   FolderTree,
   WandSparkles,
   Sun,
@@ -38,18 +41,17 @@ import {
   FolderOpen,
   HardDrive,
   Plus,
-  ShieldCheck,
   X,
 } from 'lucide-react'
 import { Tree, type Setup } from './Tree'
 import { changeFiles, solutionIds, folderName, inScope, move, type Destination, type Scope } from './organize'
 import { SetupDialog, MoveDialog } from './Setup'
-import { fileSize, key, kind, newName, type Entry, type Workspace } from './model'
+import { empty, fileSize, key, kind, newName, type Entry, type Workspace } from './model'
 import { dropped, picked, readFiles, type Source } from './import'
 import { sizeLabel, t } from './text'
-import { Columns, Menu, Tool } from './UI'
+import { Columns, Menu, Tool, type Panel } from './UI'
 import { FileList, Toolbar, type Filter, type Sort } from './FileList'
-import { FolderArt } from './FolderArt'
+import { Welcome, Guide } from './Welcome'
 import { Preview } from './Preview'
 import './style.css'
 import './workspace.css'
@@ -70,6 +72,10 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
     cancel,
   } = useHistory(initial.history)
   const draft = !!saved.draft
+  const [preparing, prepare] = useState(false)
+  const [guide, showGuide] = useState(false)
+  const [tip, showTip] = useState(!work.files.length)
+  const [panel, setPanel] = useState<Panel>('files')
   const [theme, setTheme] = useState(document.documentElement.dataset.theme || 'dark')
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -116,7 +122,7 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
   const visibleWork = useMemo(() => ({ ...work, files: work.files.filter((f) => !f.hidden) }), [work])
   const linked = useMemo(() => solutionIds(visibleWork.files), [visibleWork])
   const extra = useMemo(() => work.files.filter((f) => duplicates.has(f.id)), [work.files, duplicates])
-  const viewed = useMemo(() => {
+  const { viewed, counts } = useMemo(() => {
     const q = key(query.trim())
     const source =
       scope.special === 'duplicates'
@@ -124,15 +130,19 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
         : scope.special === 'selection'
           ? checked.map((id) => index.get(id)!)
           : visibleWork.files
-    const result = source.filter(
-      (f) =>
-        (scope.folder ? tree.within(locationOf(f), scope.folder) : inScope(f, scope)) &&
-        (filter === 'all' ||
-          kind(f) === filter ||
-          (filter === 'missing' && f.type === 'td' && !linked.has(f.id)) ||
-          (filter === 'missingExam' && f.type === 'exam' && !linked.has(f.id))) &&
-        (!q || key(f.path).includes(q) || key(newName(f)).includes(q)),
-    )
+    const counts = new Map<string, number>()
+    const result = source
+      .filter(
+        (f) =>
+          (scope.folder ? tree.within(locationOf(f), scope.folder) : inScope(f, { course: scope.course })) &&
+          (filter === 'all' || kind(f) === filter) &&
+          (!q || key(f.path).includes(q) || key(newName(f)).includes(q)),
+      )
+      .filter((file) => {
+        counts.set(file.type, (counts.get(file.type) || 0) + 1)
+        if (scope.missing) return file.type === scope.missing && !linked.has(file.id)
+        return !scope.type || file.type === scope.type
+      })
     if (sort === 'size') result.sort((a, b) => b.blob.size - a.blob.size)
     else if (sort !== 'added')
       result.sort((a, b) =>
@@ -142,7 +152,7 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
           { numeric: true },
         ),
       )
-    return result
+    return { viewed: result, counts }
   }, [extra, visibleWork, scope, query, sort, filter, linked, tree, ids])
   const map = new Map(viewed.map((f) => [f.id, f]))
   const active = map.get(focus)
@@ -151,6 +161,7 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
   const offscreen = checked.filter((id) => !map.has(id)).length
   const select = (id: string, ctrl = false, shift = false, box = false) => pick(viewed, id, ctrl, shift, box)
   function beginEdit(id: string) {
+    setPanel('files')
     preview(id)
     setEditing(id)
   }
@@ -170,13 +181,19 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
   }
   function renamed(next: Workspace) {
     commit(next)
+    setPanel('files')
     setRename(undefined)
   }
   function reset(next: Scope = {}) {
+    setPanel('files')
     setEditing('')
     setScope(next)
     setQuery('')
     setFilter('all')
+  }
+  function openFolder(id: string) {
+    toggle([...new Set([...expanded, ...tree.lineage(id).map((n) => n.id)])])
+    reset({ folder: id })
   }
   function onMove(items: string[], dest: Destination) {
     if (items.length) commit((w) => move(w, items, dest))
@@ -207,9 +224,7 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
     beginDraft(next)
     reset()
     toggle(
-      planned.sorted
-        .filter((n) => planned.counts.has(n.id) && (planned.direct.get(n.id)?.length || 0) < 80)
-        .map((n) => n.id),
+      planned.sorted.filter((n) => planned.counts.has(n.id) && planned.children.has(n.id)).map((n) => n.id),
     )
   }
   function cancelPreview() {
@@ -229,6 +244,7 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
     if (!checked.length && scope.special === 'selection') reset()
   }, [scope.special, checked.length])
   function openFile(file: Entry, ctrl: boolean, shift: boolean) {
+    setPanel('files')
     if (!map.has(file.id)) reset({ folder: locationOf(file) })
     pick(map.has(file.id) ? viewed : visibleWork.files, file.id, ctrl, shift)
   }
@@ -291,7 +307,8 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
         }
       } else if (e.key === '/') {
         e.preventDefault()
-        document.getElementById('search')?.focus()
+        setPanel('files')
+        requestAnimationFrame(() => document.getElementById('search')?.focus())
       }
     }
     window.addEventListener('keydown', handle)
@@ -314,13 +331,14 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
         if (added.length < incoming.length) setError(t.readError)
       } else added = await Promise.all((await (await import('./samples')).samples()).map(fingerprint))
       if (added.length) {
-        const next = includeFiles(work, added)
+        const next = { ...includeFiles(work, added), sample: !sources && !history.past.length }
         commit(next)
+        prepare(false)
         reset()
         preview(added[0].id)
         const first = next.files.find((f) => f.id === added[0].id)!
         const chain = hierarchy(next).lineage(locationOf(first))
-        if (added.length < 80 || first.folder) toggle([...new Set([...expanded, ...chain.map((n) => n.id)])])
+        if (first.folder) toggle([...new Set([...expanded, ...chain.map((n) => n.id)])])
       }
     } catch {
       setError(t.readError)
@@ -345,6 +363,23 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
   )
   const others = draft ? tree.children.get(null)?.find((n) => key(n.name) === 'others') : undefined
   const total = visibleWork.files.length
+  const canStart =
+    !draft &&
+    !work.files.length &&
+    !work.courses.length &&
+    !work.folders?.length &&
+    work.types.length === empty().types.length
+  const welcome = canStart && !preparing
+  const parent = scope.folder && tree.nodes.get(scope.folder)?.parent
+  const location =
+    scope.special === 'duplicates'
+      ? t.duplicates
+      : scope.special === 'selection'
+        ? t.scopeSelection
+        : scope.folder
+          ? tree.path(scope.folder).split('/').join(' / ')
+          : folderName(work, { course: scope.course })
+  const filtered = !!query || !!scope.type || !!scope.missing || filter !== 'all'
   const dupeItems = selection.filter((id) => duplicates.has(id))
   const actions = selection.length ? (
     <div className="actions">
@@ -437,6 +472,29 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
       duplicates={extra.length}
       {...{ scope, setup, onMove, editFolder, moveFolder, tree, checked, focus, openFile, renameFile, draft }}
       navigate={reset}
+      tools={
+        <>
+          <button className="nav" onClick={() => group(true)}>
+            <FolderTree />
+            {t.byExtension}
+          </button>
+          <button className="nav" onClick={() => link(checked.length === 1 ? selectedFiles[0] : active)}>
+            <Link2 />
+            {t.link}
+          </button>
+          <button
+            className="nav"
+            onClick={() =>
+              setMerging(
+                checked.length >= 2 && selectedFiles.every((f) => kind(f) === 'pdf') ? 'selection' : 'pdfs',
+              )
+            }
+          >
+            <Combine />
+            {t.mergePdfs}
+          </button>
+        </>
+      }
     />
   )
   const middle = (
@@ -444,77 +502,84 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
       <div className="center-head">
         <div className="row list-heading">
           <h1>
-            <bdi className="truncate">
-              {scope.special === 'duplicates'
-                ? t.duplicates
-                : scope.special === 'selection'
-                  ? t.scopeSelection
-                  : scope.folder
-                    ? tree.path(scope.folder)
-                    : folderName(work, scope)}
+            {(scope.folder || scope.special || scope.course !== undefined) && (
+              <Tool
+                label={t.goUp + (parent ? tree.path(parent) : t.all)}
+                onClick={() => (parent ? openFolder(parent) : reset())}
+              >
+                <ArrowLeft />
+              </Tool>
+            )}
+            <bdi className="truncate" title={location}>
+              {location}
             </bdi>
             <span className="badge">{viewed.length}</span>
           </h1>
-          {!!total && (
-            <div className="cluster">
-              <button onClick={() => link(checked.length === 1 ? selectedFiles[0] : active)}>
-                <Link2 size={16} />
-                {t.link}
-              </button>
-              <button
-                onClick={() =>
-                  setMerging(
-                    checked.length >= 2 && selectedFiles.every((f) => kind(f) === 'pdf')
-                      ? 'selection'
-                      : 'pdfs',
-                  )
-                }
-              >
-                <Combine size={16} />
-                {t.mergePdfs}
-              </button>
-            </div>
-          )}
         </div>
-        <Toolbar {...{ query, setQuery, filter, setFilter, sort, setSort }} />
+        {!!total && (
+          <Toolbar
+            {...{ query, setQuery, filter, setFilter, sort, setSort, counts }}
+            categories={work.types}
+            category={scope.type}
+            missing={scope.missing}
+            setCategory={(type, missing) => setScope({ ...scope, type, missing })}
+            addCategory={() => setup({ kind: 'type' })}
+          />
+        )}
       </div>
       {scope.special === 'duplicates' && extra.length > 0 && (
         <DuplicateTools files={extra} set={hideCopies} />
       )}
+      {tip && !draft && !filtered && !scope.special && !scope.folder && !work.courses.length && !!total && (
+        <div className="first-tip">
+          <WandSparkles />
+          <p>{work.sample ? t.sampleTip : t.tip}</p>
+          <Tool label={t.dismiss} onClick={() => showTip(false)}>
+            <X size={15} />
+          </Tool>
+        </div>
+      )}
       {total || draft ? (
         <FileList
           emptyState={
-            query || filter !== 'all' ? 'filter' : scope.special === 'duplicates' ? 'copies' : 'folder'
+            !draft && scope.type && !scope.folder && !scope.special && !query && filter === 'all'
+              ? 'category'
+              : filtered
+                ? 'filter'
+                : scope.special === 'duplicates'
+                  ? 'copies'
+                  : 'folder'
           }
           files={viewed}
           selection={checked}
-          {...{ work, select, duplicates, linked, editing, beginEdit, finish, tree, focus, link }}
-          reset={() => reset()}
+          {...{ work, select, duplicates, linked, editing, beginEdit, finish, tree, focus, link, openFolder }}
+          reset={() => reset(filtered ? { ...scope, type: undefined, missing: undefined } : {})}
           all={() => all(viewed, true)}
+          showPreview={(id) => {
+            preview(id)
+            setPanel('preview')
+          }}
         />
       ) : (
-        <div className="welcome">
-          <div className="drop">
-            <FolderArt />
-            <h2>{t.drop}</h2>
-            <p>{t.formats}</p>
-            <div className="choices">
-              <button className="btn primary" onClick={choose}>
-                <Files />
-                {t.chooseFiles}
-              </button>
-              <button className="btn" onClick={folder}>
-                <FolderOpen />
-                {t.chooseFolder}
-              </button>
-            </div>
-          </div>
-          <div className="sample">
-            {t.sampleHint}{' '}
-            <button className="link" onClick={() => load()}>
-              {t.sample}
+        <div className="blank">
+          <FolderOpen size={36} />
+          <h3>{t.drop}</h3>
+          <p>{t.folderHint}</p>
+          <div className="choices">
+            <button className="btn primary" onClick={choose}>
+              <Files />
+              {t.chooseFiles}
+            </button>
+            <button className="btn" onClick={folder}>
+              <FolderOpen />
+              {t.chooseFolder}
             </button>
           </div>
+          {canStart && (
+            <button className="link" onClick={() => prepare(false)}>
+              {t.backHome}
+            </button>
+          )}
         </div>
       )}
       {actions}
@@ -527,7 +592,7 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
     }))
   return (
     <div
-      className="app"
+      className={welcome ? 'app home' : 'app'}
       spellCheck={false}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
@@ -549,54 +614,51 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
           <img src="./mark.svg" alt="" />
           {t.brand}
         </div>
-        <span className="local" title={t.private}>
-          <ShieldCheck />
-          {t.local}
-        </span>
         <div className="grow" />
+        <button className="tool help" aria-label={t.guide} onClick={() => showGuide(true)}>
+          <CircleHelp />
+          <span>{t.guide}</span>
+        </button>
         <Tool label={theme === 'dark' ? t.light : t.dark} onClick={toggleTheme}>
           {theme === 'dark' ? <Sun /> : <Moon />}
         </Tool>
-        <i className="divider" />
-        <div className="cluster">
-          <Tool label={t.undo} onClick={() => goBack()} disabled={!history.past.length}>
-            <Undo2 />
-          </Tool>
-          <Tool label={t.redo} onClick={() => goBack(true)} disabled={!history.future.length}>
-            <Redo2 />
-          </Tool>
-        </div>
-        <i className="divider" />
+        {(!welcome || !!history.past.length || !!history.future.length) && (
+          <>
+            <i className="divider" />
+            <div className="cluster">
+              <Tool label={t.undo} onClick={() => goBack()} disabled={!history.past.length}>
+                <Undo2 />
+              </Tool>
+              <Tool label={t.redo} onClick={() => goBack(true)} disabled={!history.future.length}>
+                <Redo2 />
+              </Tool>
+            </div>
+          </>
+        )}
         {input(false)}
         {input(true)}
-        {!draft && (
-          <Menu
-            label={t.addFiles}
-            items={[
-              { label: t.chooseFiles, icon: <Files />, action: choose },
-              { label: t.chooseFolder, icon: <FolderOpen />, action: folder },
-            ]}
-          >
-            <Plus />
-            {t.addFiles}
-            <ChevronDown size={15} />
-          </Menu>
-        )}
-        <button className="btn" disabled={!total} onClick={() => group(true)}>
-          <FolderTree />
-          {t.byExtension}
-        </button>
-        {!draft && (
-          <button className="btn auto" disabled={!total} onClick={organize}>
-            <WandSparkles />
-            {t.auto}
-          </button>
-        )}
-        {!draft && (
-          <button className="btn primary" disabled={!total} onClick={() => setExporting(true)}>
-            <Download />
-            {t.export}
-          </button>
+        {!draft && !welcome && (
+          <div className="workflow">
+            <Menu
+              label={t.addFiles}
+              items={[
+                { label: t.chooseFiles, icon: <Files />, action: choose },
+                { label: t.chooseFolder, icon: <FolderOpen />, action: folder },
+              ]}
+            >
+              <Plus />
+              {t.addFiles}
+              <ChevronDown size={15} />
+            </Menu>
+            <button className="btn auto" disabled={!total} onClick={organize}>
+              <WandSparkles />
+              {t.auto}
+            </button>
+            <button className="btn primary" disabled={!total} onClick={() => setExporting(true)}>
+              <Download />
+              {t.export}
+            </button>
+          </div>
         )}
       </header>
       {draft && (
@@ -629,27 +691,76 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
           </button>
         </div>
       )}
-      <Columns
-        initial={view.widths}
-        remember={remember}
-        left={left}
-        center={middle}
-        right={<Preview file={active} rotate={rotate} />}
-      />
+      {welcome ? (
+        <Welcome
+          choose={choose}
+          folder={folder}
+          sample={() => load()}
+          start={() => {
+            prepare(true)
+            setPanel('folders')
+          }}
+        />
+      ) : (
+        <>
+          <nav aria-label={t.browse} className="panels">
+            <button aria-pressed={panel === 'folders'} onClick={() => setPanel('folders')}>
+              <Folder />
+              {t.folders}
+            </button>
+            <button aria-pressed={panel === 'files'} onClick={() => setPanel('files')}>
+              <Files />
+              {t.fileCount}
+            </button>
+            <button aria-pressed={panel === 'preview'} onClick={() => setPanel('preview')}>
+              <Eye />
+              {t.preview}
+            </button>
+          </nav>
+          <Columns
+            panel={panel}
+            initial={widths}
+            remember={remember}
+            left={left}
+            center={middle}
+            right={<Preview file={active} rotate={rotate} />}
+          />
+        </>
+      )}
       <footer>
-        <HardDrive />
-        {t.count(total)}
-        <span>·</span>
-        {sizeLabel(fileSize(visibleWork.files))}
-        <div className="grow" />
-        <SessionControls store={store} history={saved} view={savedView} reset={clear} />
-        <i className="divider" />
-        <button className="tool shortcut" onClick={() => setShortcuts(true)}>
-          <Keyboard />
-          {t.shortcuts}
-        </button>
+        {!welcome && (
+          <>
+            <HardDrive />
+            {t.count(total)}
+            <span>·</span>
+            {sizeLabel(fileSize(visibleWork.files))}
+            <div className="grow" />
+          </>
+        )}
+        <SessionControls store={store} history={saved} view={savedView} reset={clear} empty={welcome} />
+        {!welcome && (
+          <>
+            <i className="divider" />
+            <button className="tool shortcut" onClick={() => setShortcuts(true)}>
+              <Keyboard />
+              {t.shortcuts}
+            </button>
+          </>
+        )}
       </footer>
+      {guide && (
+        <Guide
+          close={() => showGuide(false)}
+          shortcuts={() => {
+            showGuide(false)
+            setShortcuts(true)
+          }}
+        />
+      )}
       {shortcuts && <Shortcuts close={() => setShortcuts(false)} />}
+      {moving && (
+        <MoveDialog work={work} selection={selection} close={() => setMoving(false)} apply={commit} />
+      )}
       {edit && (
         <SetupDialog
           {...{ work, edit }}
@@ -703,9 +814,6 @@ function App({ initial, clear }: { initial: Initial; clear: () => void }) {
           close={() => setMerging(undefined)}
           save={merged}
         />
-      )}
-      {moving && (
-        <MoveDialog work={work} close={() => setMoving(false)} apply={(dest) => onMove(selection, dest)} />
       )}
       {over && (
         <div className="overlay drag-overlay">

@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { BookMarked, Folder, FolderPlus, Plus } from 'lucide-react'
 import type { Workspace } from './model'
 import type { Setup } from './Tree'
 import { Dialog } from './UI'
-import { deleteCourse, hierarchy } from './folders'
+import { deleteCourse, folderError, hierarchy, loose, storeFolder } from './folders'
 import { FolderSelect } from './FolderDialogs'
-import { nameError, typeLabel, type Destination } from './organize'
+import { categoryLabel, move, nameError } from './organize'
 import { t } from './text'
 
 export function SetupDialog({
@@ -22,13 +23,11 @@ export function SetupDialog({
   const title = { type: t.addType, add: t.addCourse, edit: t.renameCourse, delete: t.deleteCourse }[edit.kind]
   const name = value.trimStart().normalize('NFC')
   const id = 'course' in edit ? edit.course.id : ''
+  const tree = useMemo(() => hierarchy(work), [work])
   const check =
     edit.kind === 'type'
-      ? [
-          ...work.types,
-          ...work.courses.flatMap((c) => (hierarchy(work).children.get(c.id) || []).map((n) => n.name)),
-        ]
-      : (hierarchy(work).children.get(edit.kind === 'edit' ? edit.course.parent || null : null) || [])
+      ? [...work.types, ...work.courses.flatMap((c) => (tree.children.get(c.id) || []).map((n) => n.name))]
+      : (tree.children.get(edit.kind === 'edit' ? edit.course.parent || null : null) || [])
           .filter((n) => n.id !== id)
           .map((n) => n.name)
   const message = nameError(name, check)
@@ -59,16 +58,23 @@ export function SetupDialog({
             <p>{t.deleteHint}</p>
           </>
         ) : (
-          <label>
-            {edit.kind === 'type' ? t.typeName : t.courseName}
-            <input
-              data-focus
-              value={value}
-              onFocus={(e) => e.target.select()}
-              onChange={(e) => set(e.target.value)}
-            />
-            {value && message && <small className="danger">{message}</small>}
-          </label>
+          <>
+            {edit.kind === 'add' && <p>{t.addCourseHint}</p>}
+            {edit.kind === 'type' && <p>{t.addCategoryHint}</p>}
+            <label>
+              {edit.kind === 'type' ? t.typeName : t.courseName}
+              <input
+                data-focus
+                placeholder={
+                  edit.kind === 'add' ? t.courseExample : edit.kind === 'type' ? t.categoryExample : undefined
+                }
+                value={value}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => set(e.target.value)}
+              />
+              {value && message && <small className="danger">{message}</small>}
+            </label>
+          </>
         )}
         <div className="end">
           <button className="btn" type="button" onClick={close}>
@@ -104,7 +110,7 @@ export function DestinationFields({
     <div className="fields">
       <label>
         {t.course}
-        <select value={course} onChange={(e) => change(e.target.value, type)}>
+        <select aria-label={t.course} value={course} onChange={(e) => change(e.target.value, type)}>
           {movable && (
             <>
               <option value="">{t.keepCourse}</option>
@@ -119,12 +125,12 @@ export function DestinationFields({
         </select>
       </label>
       <label>
-        {t.type}
-        <select value={type} onChange={(e) => change(course, e.target.value)}>
+        {t.category}
+        <select aria-label={t.category} value={type} onChange={(e) => change(course, e.target.value)}>
           {movable && <option value="">{t.keepType}</option>}
           {work.types.map((v) => (
             <option key={v} value={v}>
-              {typeLabel(v)}
+              {categoryLabel(v)}
             </option>
           ))}
         </select>
@@ -137,52 +143,131 @@ export function MoveDialog({
   work,
   close,
   apply,
+  selection,
 }: {
   work: Workspace
   close: () => void
-  apply: (dest: Destination) => void
+  apply: (next: Workspace) => void
+  selection: string[]
 }) {
   const [[course, type], set] = useState(['', ''])
   const [folder, pick] = useState('')
-  const tree = hierarchy(work)
+  const [byCourse, switchMode] = useState(false)
+  const tree = useMemo(() => hierarchy(work), [work])
+  const [adding, setup] = useState<Setup>()
+  const [creating, create] = useState(!tree.sorted.some((n) => n.id !== loose))
+  const [name, change] = useState('')
+  const clean = name.trimStart().normalize('NFC')
+  const error = folderError(tree, clean, folder || null)
+  const disabled = byCourse ? !course && !type : creating ? !!error : !folder
   return (
-    <Dialog title={t.moveFiles} close={close}>
+    <Dialog title={t.moveCount(selection.length)} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          apply(
-            folder
-              ? tree.destination(folder, true)
-              : { ...(course && { course: course === '-' ? null : course }), ...(type && { type }) },
-          )
+          if (disabled) return
+          if (byCourse) {
+            apply(
+              move(work, selection, {
+                ...(course && { course: course === '-' ? null : course }),
+                ...(type && { type }),
+              }),
+            )
+          } else if (creating) {
+            const id = crypto.randomUUID()
+            const next = storeFolder(work, { id, name: clean, parent: folder || null })
+            apply(move(next, selection, hierarchy(next).destination(id, true)))
+          } else apply(move(work, selection, tree.destination(folder, true)))
           close()
         }}
       >
-        <FolderSelect
-          tree={tree}
-          value={folder}
-          change={(id) => {
-            pick(id)
-            set(['', ''])
-          }}
-        />
-        <DestinationFields
-          {...{ work, course, type }}
-          change={(c, t) => {
-            pick('')
-            set([c, t])
-          }}
-          movable
-        />
+        <div className="switcher">
+          <button
+            type="button"
+            className={!byCourse ? 'on' : ''}
+            aria-pressed={!byCourse}
+            onClick={() => switchMode(false)}
+          >
+            <Folder />
+            {t.folder}
+          </button>
+          <button
+            type="button"
+            className={byCourse ? 'on' : ''}
+            aria-pressed={byCourse}
+            onClick={() => switchMode(true)}
+          >
+            <BookMarked />
+            {t.byCourse}
+          </button>
+        </div>
+        {byCourse ? (
+          <>
+            <p>{course && course !== '-' ? t.moveCourseHint : t.moveCategoryHint}</p>
+            <DestinationFields {...{ work, course, type }} change={(c, t) => set([c, t])} movable />
+            <div className="row move-links">
+              <button type="button" className="link" onClick={() => setup({ kind: 'add' })}>
+                <Plus size={15} />
+                {t.addCourse}
+              </button>
+              <button type="button" className="link" onClick={() => setup({ kind: 'type' })}>
+                <Plus size={15} />
+                {t.addType}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p>{creating ? t.moveNewHint : t.moveHint}</p>
+            {creating && (
+              <label>
+                {t.folderName}
+                <input dir="auto" value={name} onChange={(e) => change(e.target.value)} />
+                {name && error && <small className="danger">{error}</small>}
+              </label>
+            )}
+            <FolderSelect
+              tree={tree}
+              value={folder}
+              change={pick}
+              allowRoot={creating}
+              label={creating ? t.parent : t.destination}
+            />
+            <button
+              type="button"
+              className="link move-links"
+              onClick={() => {
+                create(!creating)
+                pick('')
+              }}
+            >
+              {creating ? <Folder size={16} /> : <FolderPlus size={16} />}
+              {creating ? t.chooseExisting : t.newFolder}
+            </button>
+          </>
+        )}
         <div className="end">
           <button className="btn" type="button" onClick={close}>
             {t.cancel}
           </button>
-          <button disabled={!folder && !type && !course} className="btn primary">
+          <button disabled={disabled} className="btn primary">
             {t.move}
           </button>
         </div>
       </form>
+      {adding && (
+        <SetupDialog
+          work={work}
+          edit={adding}
+          close={() => setup(undefined)}
+          save={(next) => {
+            apply(next)
+            if (adding.kind === 'add') set([next.courses.at(-1)!.id, type])
+            if (adding.kind === 'type') set([course, next.types.at(-1)!])
+            setup(undefined)
+          }}
+        />
+      )}
     </Dialog>
   )
 }

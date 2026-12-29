@@ -2,23 +2,27 @@
 
 # Organize your course files
 
-Start with **Try sample files** for a practice session. To start fresh later, export any changes you want to keep, then choose **Clear session** in the footer. This removes all courses, files and history from the current browser workspace.
+Choose **Try sample files** and then **Auto-organize** for a practice run. The example has lecture notes, an exercise, its solution and a file with an unclear name. Use **Exit sample** in the footer before adding your own files. Adding your own files during practice keeps both sets together.
+
+Choose **How it works** for a short guide from any screen. To start fresh after importing your own files, download any changes you want to keep, then choose **Clear session**. This removes all courses, files and history from the current browser workspace.
+
+![The Coursefold start screen with buttons to choose files, choose a folder, try sample files or set up folders first](welcome.png)
 
 ## Import and browse
 
-Drop files or folders into the window, or open **Add files** and choose **Choose files** or **Choose folder**. Coursefold preserves nested folders in Explorer. Loose files start in **Unsorted**.
+Drop files or folders into the window, or use **Choose files** or **Choose folder**. You can also **Set up folders first**. Coursefold preserves nested folders. Loose files start in **Unsorted**. Use **Add files** to import more later.
 
-- **Explorer** shows the folder tree and file counts. Create folders with the folder-plus icon. Drag files or folders onto their new parent, or drop a folder on the Explorer heading to move it to the top level.
-- **File list** shows current and proposed names. Hover over a current name to see its source path. Clicking a row changes the preview. Checkboxes keep a selection across searches and folder changes. Review it under **Selected files** and use **Clear** to deselect everything.
+- **Folders** shows the folder tree and file counts. Use **New folder** to create a folder. Drag files or folders onto their new parent, or drop a folder on the **Folders** heading to move it to the top level.
+- **Files** shows the name and ZIP folder for each file. After a rename, the original name appears underneath. Hover over the name to see the source path. Choose a folder in the list to open it. The back arrow goes up one level. Clicking a row changes the preview. Checkboxes keep a selection across searches and folder changes. Review it under **Selected files** and use **Clear** to deselect everything.
 - **Preview** lets you scroll through PDFs, zoom, rotate and expand the view. Dark mode is the default. The sun or moon in the header switches themes, and the PDF toolbar adjusts page brightness separately.
 
-Drag either divider to resize the columns. Double-click a divider to reset the layout.
+On wide screens, drag either divider to resize the columns. Double-click a divider to reset the layout. On smaller screens, use the **Folders**, **Files** and **Preview** tabs. The eye beside a file opens its preview.
 
 ## Choose a filing method
 
 ### Organize by filename
 
-Choose **Auto-organize** to create an editable draft. The rules look for course names, short prefixes and file types in English, French and Arabic. They use filenames only.
+Choose **Auto-organize** to create an editable draft. The rules look for course names, short prefixes and category names in English, French and Arabic. They use filenames only.
 
 | Input | Proposed location |
 | --- | --- |
@@ -28,18 +32,32 @@ Choose **Auto-organize** to create an editable draft. The rules look for course 
 | `TD2.pdf` | `td/` |
 | `54547256.png` | `Others/` |
 
-Review **Others** for ambiguous names. Drag and rename items in the **Preview folder**. **Cancel preview** restores the earlier workspace. **Approve & review ZIP** accepts the draft as one undoable change. Refreshing the page resumes a saved draft.
+Review **Others** for ambiguous names. Use **Move** or drag and rename items in **Suggested folders**. **Cancel preview** restores the earlier workspace. **Approve & review ZIP** accepts the draft as one undoable change. Refreshing the page resumes a saved draft.
 
-### Organize by course or extension
+### Organize by folder or course
 
-Use **Add course** to create a course. Expand it to see its types, or use the plus beside **File types** to create a custom type. Drag files onto a course or type, or choose **Move**. Moving to a course alone keeps each file’s type.
+Use **New folder** for an ordinary folder or **Add course** for a folder that comes with subfolders for lecture notes (Cours), exercises (TD), solutions, exams and other material.
+
+Check files, choose **Move**, then pick **Folder** to use an exact destination or create a new folder. Choose **Course & category** to file material by subject and purpose. For example, the Analyse course and Exam category put files in `Analyse/exam/`. Moving to a course alone keeps the current category. Assigning only a category to a file without a course keeps its folder unchanged.
+
+### Find material across courses
+
+Open **All files** → **Filter** → **Exam** to see exams from every course. Open **Filter** again and choose **PDFs** to narrow the list to PDF exams. To search within one course, open that course before filtering. Remove a filter with the × next to its name.
+
+| Control | What changes |
+| --- | --- |
+| **Filter** → **Exam** | Shows exams in the current view. Every file stays in place. |
+| **Move** → **Course & category** | Assigns a course or category to the selected files and updates their destinations in the ZIP. |
+| **Filter** → **Add category** | Creates a shared category, such as Lab, with a subfolder in every course. |
+
+### Group by extension
 
 **Group by extension** moves every matching file in the workspace, including files outside the current view. For example, choosing `.pdf` also matches `.PDF`. You can select an existing destination or create a folder. Hidden duplicates stay excluded.
 
 ## Rename files and link answers
 
 1. Check files in the order you want them numbered.
-2. Choose **Batch rename**, a course and a file type.
+2. Choose **Batch rename**, a course and a category.
 3. Review the suggested starting number. Coursefold finds the first available consecutive range. Adjust it or drag the rows to reorder them.
 4. Choose **Apply changes**. An Analyse exercise set might become `analyse_td1.pdf` and `analyse_td2.png`.
 

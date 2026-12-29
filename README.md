@@ -5,22 +5,23 @@
 <h1 align="center">Coursefold</h1>
 
 <p align="center">
-  Organize a semester of course files in your browser and download a clean ZIP.<br>
-  Your files stay on your computer. Your original folders stay untouched.
+  Sort lecture notes, exercises, solutions and exams into course folders.<br>
+  Review the result and download one ZIP. Your original files stay untouched.
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#try-the-sample">Try the sample</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/guide.md#keyboard-shortcuts">Shortcuts</a> ·
   <a href="docs/development.md">Build and deploy</a>
 </p>
 
-![Coursefold in dark mode showing the Analyse course, original and proposed filenames, a linked solution and a two-page PDF preview](docs/workspace.png)
+![Coursefold showing the Analyse course, filenames and ZIP destinations, a linked solution and a PDF preview](docs/workspace.png)
 
 ## Quick start
 
-Use **Node.js 24** with npm and a recent desktop browser. Coursefold is designed for screens at least **1280 pixels wide**.
+To run Coursefold locally, install **Node.js 24** with npm and open a terminal.
 
 ```sh
 git clone https://github.com/Ayoub0257/FolderManager.git
@@ -29,34 +30,44 @@ npm ci
 npm run dev
 ```
 
-Open [Coursefold on localhost](http://127.0.0.1:48651/) and select **Try sample files** to explore the workspace. If you downloaded the repository as a ZIP, extract it and run the two npm commands inside the project folder.
+Open [Coursefold on localhost](http://127.0.0.1:48651/) in a recent browser. If you downloaded the repository as a ZIP, extract it and run the two npm commands inside the project folder.
 
 > [!TIP]
 > On Windows, you can use `npm.cmd` in PowerShell. To use the [Windows launcher](docs/development.md#windows-launcher), build the app once with `npm run build` and install Python 3.
 
-## From a messy folder to an organized ZIP
+## Try the sample
 
-1. **Import** a folder or drag in files. Browse subfolders in Explorer and preview PDFs and images beside the file list.
-2. **Organize** by dragging files into courses or choosing **Auto-organize**. The app suggests folders from filenames and puts uncertain matches in **Others**.
-3. **Review** the proposed names and folders. Make edits, cancel the draft, or choose **Approve & review ZIP**.
-4. **Download** a new archive. Coursefold flags conflicting names and adds a suffix to keep both files.
+1. On the [start screen](docs/welcome.png), choose **Try sample files** to load four practice documents.
+2. Choose **Auto-organize**. Coursefold reads the filenames, suggests folders and links the exercise to its solution.
+3. Open **1 in Others** to see the one file whose name gives no clues. You can move it, rename it or leave it there.
+4. Choose **Approve & review ZIP**, then **Download ZIP**. Use **Exit sample** before starting with your own files.
 
-A ZIP might look like this after you group files by course and link an exercise to its solution.
+If you accept the suggestions as they are, the sample ZIP contains these files.
 
 ```text
 Coursefold.zip
 ├── Analyse/
+│   ├── cours/
+│   │   └── Analyse_cours1.png
 │   ├── td/
-│   │   ├── analyse_td1.pdf
-│   │   └── analyse_td2.png
+│   │   └── Analyse_TD1.pdf
 │   └── solution/
-│       └── analyse_td1_solution.jpg
-├── Mécanique/
-│   └── exam/
-│       └── examen_2025.pdf
+│       └── Analyse_TD1_solution.jpg
 └── Others/
     └── 54547256.png
 ```
+
+## Organize your own files
+
+Drop files or a folder onto the start screen, or choose **Set up folders first**. On smaller screens, use the **Folders**, **Files** and **Preview** tabs. **How it works** opens a short guide from either screen.
+
+| I want to… | Where to go |
+| --- | --- |
+| Create my own folder structure | **New folder** creates a folder wherever you choose. |
+| Set up a course | **Add course** creates subfolders for lecture notes (Cours), exercises (TD), solutions, exams and other material. |
+| File an exam under Analyse | Check the file and choose **Move** → **Course & category** → **Analyse** and **Exam**. The ZIP path becomes `Analyse/exam/`. |
+| See exams from every course | Open **All files** → **Filter** → **Exam**. Choose **PDFs** to narrow the list further. |
+| Check the final result | Choose **Export ZIP** to review the full workspace. Filters only change the list you see. |
 
 ## Workspace tools
 

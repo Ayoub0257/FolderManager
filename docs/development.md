@@ -2,7 +2,7 @@
 
 # Build, test and deploy
 
-Coursefold is a React and TypeScript app built with Vite. It runs entirely in a desktop browser. The development server and production preview bind to the loopback interface.
+Coursefold is a React and TypeScript app built with Vite. It runs entirely in the browser. The development server and production preview bind to the loopback interface.
 
 ## Local development
 
@@ -39,13 +39,16 @@ npx playwright install chromium
 npm test
 ```
 
-Playwright uses isolated browser contexts and a separate server at `127.0.0.1:5181`. Tests cover nested imports, selection, filename rules, PDF merging, ZIP contents, undo, saved sessions and a 500-file workspace. The small PDFs in [tests/fixtures](../tests/fixtures/) are synthetic test inputs.
+Playwright uses isolated browser contexts and a separate server at `127.0.0.1:5181`. Tests cover the sample workflow, phone navigation, category and format filters, nested imports, selection, filename rules, PDF merging, ZIP contents, undo, saved sessions and a 500-file workspace. The small PDFs in [tests/fixtures](../tests/fixtures/) are synthetic test inputs.
 
 ## Project map
 
 | Area | Entry points |
 | --- | --- |
-| Workspace and layout | [main.tsx](../src/main.tsx), [Tree.tsx](../src/Tree.tsx), [FileList.tsx](../src/FileList.tsx) |
+| Start screen, guide and samples | [Welcome.tsx](../src/Welcome.tsx), [welcome.css](../src/welcome.css), [samples.ts](../src/samples.ts) |
+| Workspace and navigation | [main.tsx](../src/main.tsx), [Tree.tsx](../src/Tree.tsx), [FileList.tsx](../src/FileList.tsx), [UI.tsx](../src/UI.tsx) |
+| Responsive layout and themes | [style.css](../src/style.css), [workspace.css](../src/workspace.css) |
+| Courses, categories and folders | [Setup.tsx](../src/Setup.tsx), [FolderDialogs.tsx](../src/FolderDialogs.tsx) |
 | Filing and naming rules | [folders.ts](../src/folders.ts), [organize.ts](../src/organize.ts), [auto.ts](../src/auto.ts) |
 | Session state and undo | [model.ts](../src/model.ts), [session.ts](../src/session.ts), [history.ts](../src/history.ts) |
 | Previews and page merging | [pdf.ts](../src/pdf.ts), [pdfImport.worker.ts](../src/pdfImport.worker.ts), [merge.ts](../src/merge.ts) |
