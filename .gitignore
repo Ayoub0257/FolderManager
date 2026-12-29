@@ -1,12 +1,26 @@
+# Dependencies and build output
 node_modules/
 dist/
+Coursefold-site.zip
+
+# Browser tests
 .test-build/
 test-results/
 playwright-report/
-.tools/
-*.log
+coverage/
+
+# Assets copied by Vite
 public/pdfjs/
 public/pdfium/
 public/INTER-LICENSE.txt
-Coursefold-site.zip
+
+# Private workspaces and local configuration
 Local exports/
+Coursefold.zip
+.tools/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db

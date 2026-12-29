@@ -1,5 +1,10 @@
 {
   "name": "coursefold",
+  "description": "Organize course files, preview PDFs and export a ZIP directly in the browser.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ayoub0257/FolderManager.git"
+  },
   "private": true,
   "version": "1.0.0",
   "type": "module",
