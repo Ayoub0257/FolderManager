@@ -1,0 +1,90 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CircleCheck, LoaderCircle, TriangleAlert, Trash2 } from 'lucide-react'
+import { t } from './text'
+import type { History } from './history'
+import type { Session, View } from './session'
+import { Dialog } from './UI'
+
+export function SessionControls({
+  store,
+  history,
+  view,
+  reset,
+}: {
+  store?: Session
+  history: History
+  view: View
+  reset: () => void
+}) {
+  const [status, show] = useState(store ? t.saved : t.noStorage)
+  const [confirm, ask] = useState(false)
+  const [busy, wait] = useState(false)
+  const first = useRef(true)
+  useLayoutEffect(() => {
+    if (!store || first.current) {
+      first.current = false
+      return
+    }
+    let current = true
+    show(t.saving)
+    store
+      .write({ history, view })
+      .then(() => {
+        if (current) show(t.saved)
+      })
+      .catch(() => {
+        if (current) show(store.conflict ? t.conflictTab : t.storageError)
+      })
+    return () => {
+      current = false
+    }
+  }, [store, history, view])
+  async function clear() {
+    wait(true)
+    try {
+      await store?.write(null)
+      reset()
+    } catch {
+      show(store?.conflict ? t.conflictTab : t.storageError)
+      ask(false)
+      wait(false)
+    }
+  }
+  const ok = status === t.saved
+  const saving = status === t.saving
+  useEffect(() => {
+    if (ok || (!history.past.length && !history.future.length)) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [ok, history])
+  return (
+    <>
+      <span role="status" className={'status ' + (ok || saving ? '' : 'danger')}>
+        {ok ? <CircleCheck /> : saving ? <LoaderCircle /> : <TriangleAlert />}
+        {status}
+      </span>
+      <i className="divider" />
+      <button className="tool shortcut" onClick={() => ask(true)}>
+        <Trash2 />
+        {t.clear}
+      </button>
+      {confirm && (
+        <Dialog title={t.clearTitle} close={() => !busy && ask(false)}>
+          <p>{store ? t.clearHint : t.memoryHint}</p>
+          <div className="end">
+            <button className="btn" disabled={busy} onClick={() => ask(false)}>
+              {t.cancel}
+            </button>
+            <button className="btn destructive" disabled={busy} onClick={clear}>
+              {t.clear}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.test-build/
+test-results/
+playwright-report/
+.tools/
+*.log
+public/pdfjs/
+public/pdfium/
+public/INTER-LICENSE.txt
+Coursefold-site.zip
+Local exports/
