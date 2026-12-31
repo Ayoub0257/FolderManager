@@ -1,9 +1,27 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { FolderOpen, Folder, Inbox, Eye, ArrowUpDown, ListFilter, Plus, Search, X } from 'lucide-react'
-import { key, kind, newName, type Entry, type Workspace } from './model'
-import { CategoryIcon, dragType } from './Tree'
-import { categoryLabel, isExercise, typeLabel } from './organize'
-import { locationOf, loose, type Hierarchy } from './folders'
+import {
+  FolderOpen,
+  Eye,
+  ArrowUpDown,
+  ListFilter,
+  Plus,
+  Search,
+  X,
+  Clock3,
+  Pin,
+  PinOff,
+  Link2,
+  ChevronDown,
+  Check,
+  Tags,
+  WandSparkles,
+} from 'lucide-react'
+import { kind, newName, type Entry, type Workspace } from './model'
+import { CategoryIcon } from './Tree'
+import { dragFiles } from './drag'
+import { matchFile, opposite, type MatchFile } from './matches'
+import { categoryLabel, isExercise, typeClass, typeLabel } from './organize'
+import { locationOf, type Hierarchy } from './folders'
 import { t, sizeLabel } from './text'
 import { Editor } from './Rename'
 import { Thumbnail } from './Preview'
@@ -11,6 +29,56 @@ import { Menu, Tool } from './UI'
 
 export type Filter = keyof typeof t.filters
 export type Sort = keyof typeof t.sorts
+
+type TypeMenuProps = {
+  types: string[]
+  change: (type?: string) => void
+} & ({ file: Entry; type: string; count?: never } | { count: number; file?: never; type?: never })
+
+export function TypeMenu({ types, file, type, count, change }: TypeMenuProps) {
+  const label = file
+    ? t.changeType +
+      newName(file) +
+      ' · ' +
+      typeLabel(type) +
+      ' · ' +
+      (file.manualType ? t.chosenType : t.suggestedType)
+    : t.typeForSelection(count)
+  return (
+    <Menu
+      label={label}
+      align="floating"
+      className={type ? 'type-chip ' + typeClass(type) : 'btn small'}
+      items={[
+        ...types.map((value) => ({
+          label: typeLabel(value),
+          icon: <i className={'type-dot ' + typeClass(value)} />,
+          checked: !!file?.manualType && type === value,
+          action: () => change(value),
+        })),
+        {
+          label: t.autoType,
+          icon: <WandSparkles size={15} />,
+          checked: !!file && !file.manualType,
+          action: () => change(),
+        },
+      ]}
+    >
+      {type ? (
+        <>
+          {file?.manualType ? <Check size={13} /> : <i className="type-dot" />}
+          <span className="truncate">{typeLabel(type)}</span>
+          <ChevronDown size={13} />
+        </>
+      ) : (
+        <>
+          <Tags />
+          {t.fileType}
+        </>
+      )}
+    </Menu>
+  )
+}
 
 export function Toolbar({
   query,
@@ -149,8 +217,13 @@ export function FileList({
   reset,
   focus,
   tree,
+  labels,
+  labelFiles,
   link,
-  openFolder,
+  pins,
+  pin,
+  match,
+  defer,
   showPreview,
 }: {
   emptyState: 'filter' | 'folder' | 'copies' | 'category'
@@ -167,8 +240,13 @@ export function FileList({
   reset: () => void
   focus: string
   tree: Hierarchy
+  labels: Map<string, string>
+  labelFiles: (ids: string[], type?: string) => void
   link: (file: Entry) => void
-  openFolder: (id: string) => void
+  pins: MatchFile[]
+  pin: (id: string) => void
+  match: (file: MatchFile) => void
+  defer: (ids: string[]) => void
   showPreview: (id: string) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
@@ -235,32 +313,31 @@ export function FileList({
           onChange={all}
         />
         <span>{t.fileName}</span>
-        <span>{t.zipFolder}</span>
+        <span className="type-heading">{t.fileType}</span>
       </div>
       <div ref={list} className="files" onScroll={(e) => scroll(e.currentTarget.scrollTop)}>
         <div style={{ height: files.length * ITEM, position: 'relative' }}>
           {visible.map((f, index) => {
             const name = newName(f)
-            const folder = locationOf(f)
-            const path = tree.path(folder)
-            const FolderIcon = folder === loose ? Inbox : Folder
+            const path = tree.displayPath(locationOf(f))
+            const location = t.folder + ' · ' + path
+            const candidate = matchFile(work, f, linked)
+            const pinned = work.pins?.includes(f.id) || false
+            const pinLabel = (pinned ? t.unpin : t.pin) + ' ' + name
             return (
               <div
                 key={f.id}
+                title={location}
                 className={
                   'file-grid file-row' +
                   (selected.has(f.id) ? ' selected' : '') +
                   (focus === f.id ? ' focused' : '')
                 }
                 onDoubleClick={(e) => {
-                  if (!(e.target instanceof HTMLInputElement)) beginEdit(f.id)
+                  if (!(e.target as Element).closest('button, input')) beginEdit(f.id)
                 }}
                 draggable={editing !== f.id}
-                onDragStart={(e) => {
-                  const drag = selected.has(f.id) ? selection : [f.id]
-                  e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData(dragType, JSON.stringify(drag))
-                }}
+                onDragStart={(e) => dragFiles(e, f, selection)}
                 style={{ top: (start + index) * ITEM, height: ITEM }}
                 onClick={(e) => click(e, f)}
               >
@@ -271,65 +348,91 @@ export function FileList({
                     <Editor file={f} finish={finish} />
                   ) : (
                     <div className="clip">
-                      <bdi className={'truncate' + (name === f.name ? '' : ' changed')} title={f.path}>
+                      <bdi
+                        className={'truncate' + (name === f.name ? '' : ' changed')}
+                        title={f.path === path + '/' + f.name ? f.path : f.path + '\n' + location}
+                      >
                         {name}
                       </bdi>
-                      <small title={duplicates.has(f.id) ? t.sameAs + duplicates.get(f.id)!.path : f.path}>
-                        {duplicates.has(f.id) && <em>{f.hidden ? t.hidden : t.duplicate} · </em>}
-                        {sizeLabel(f.blob.size)}
-                        {kind(f) === 'other' && ' · ' + t.noPreview}
-                      </small>
                       {name !== f.name && (
                         <small title={f.path}>
                           {t.originalName} · <bdi>{f.name}</bdi>
                         </small>
                       )}
+                      <div className="file-details">
+                        <small title={duplicates.has(f.id) ? t.sameAs + duplicates.get(f.id)!.path : f.path}>
+                          {duplicates.has(f.id) && <em>{f.hidden ? t.hidden : t.duplicate} · </em>}
+                          {sizeLabel(f.blob.size)}
+                          {kind(f) === 'other' && ' · ' + t.noPreview}
+                        </small>
+                        {candidate && pins.some((p) => opposite(candidate, p)) ? (
+                          <button
+                            className="pair-note match-link"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              match(candidate)
+                            }}
+                          >
+                            <Link2 size={14} />
+                            {candidate.type === 'solution' ? t.solves : t.solvedBy}
+                          </button>
+                        ) : (
+                          (isExercise(f) || f.linkedTo) && (
+                            <button
+                              className={
+                                'pair-note ' + (isExercise(f) && !linked.has(f.id) ? 'unpaired' : '')
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                link(f)
+                              }}
+                            >
+                              {isExercise(f) && !linked.has(f.id)
+                                ? t.missing + ' · ' + t.link
+                                : t.pairedWith +
+                                  newName(
+                                    work.files.find((v) => v.id === f.linkedTo || v.linkedTo === f.id) || f,
+                                  )}
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
-                <div className="clip file-location">
-                  <button
-                    className={'folder-link' + (folder === loose ? ' loose' : '')}
-                    title={t.openFolder + path}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      openFolder(folder)
-                    }}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                  >
-                    <FolderIcon size={15} />
-                    <bdi className="truncate">{path.split('/').join(' / ')}</bdi>
-                  </button>
-                  {!f.course &&
-                    f.type !== 'other' &&
-                    key(tree.nodes.get(folder)?.name || '') !== key(f.type) && (
-                      <small>{typeLabel(f.type)}</small>
-                    )}
-                  {(isExercise(f) || f.linkedTo) && (
+                <div className="file-type" onClick={(e) => e.stopPropagation()}>
+                  <TypeMenu
+                    file={f}
+                    type={labels.get(f.id)!}
+                    types={work.types}
+                    change={(type) => labelFiles([f.id], type)}
+                  />
+                </div>
+                <div className="row-tools" onClick={(e) => e.stopPropagation()}>
+                  {candidate && (
                     <button
-                      className={'pair-note ' + (isExercise(f) && !linked.has(f.id) ? 'unpaired' : '')}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        link(f)
-                      }}
+                      className="tool pin-toggle"
+                      title={pinLabel}
+                      aria-label={pinLabel}
+                      aria-pressed={pinned}
+                      onClick={() => pin(f.id)}
                     >
-                      {isExercise(f) && !linked.has(f.id)
-                        ? t.missing + ' · ' + t.link
-                        : t.pairedWith +
-                          newName(work.files.find((v) => v.id === f.linkedTo || v.linkedTo === f.id) || f)}
+                      {pinned ? <PinOff size={16} /> : <Pin size={16} />}
                     </button>
                   )}
+                  {!f.hidden && (
+                    <Tool label={t.later + ' · ' + name} onClick={() => defer([f.id])}>
+                      <Clock3 size={16} />
+                    </Tool>
+                  )}
+                  <Tool
+                    className="open-preview"
+                    label={t.previewFile + name}
+                    onClick={() => showPreview(f.id)}
+                  >
+                    <Eye size={17} />
+                  </Tool>
                 </div>
-                <button
-                  className="tool open-preview"
-                  aria-label={t.previewFile + name}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    showPreview(f.id)
-                  }}
-                >
-                  <Eye size={17} />
-                </button>
               </div>
             )
           })}

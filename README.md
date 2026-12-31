@@ -59,12 +59,16 @@ Coursefold.zip
 
 ## Organize your own files
 
+Use **FR** or **EN** in the header to switch languages. Hover over **Folders** to add a file, folder or course. The wrench beside **Folders** opens **Merge PDFs**, **Link solution** and **Group by extension**.
+
 Drop files or a folder onto the start screen, or choose **Set up folders first**. On smaller screens, use the **Folders**, **Files** and **Preview** tabs. **How it works** opens a short guide from either screen.
 
 | I want to… | Where to go |
 | --- | --- |
 | Create my own folder structure | **New folder** creates a folder wherever you choose. |
 | Set up a course | **Add course** creates subfolders for lecture notes (Cours), exercises (TD), solutions, exams and other material. |
+| Correct a file type | Click its colored label, or check several files and choose **Type**. **Auto-organize** respects your choice. Choose **Auto-detect** to use filename suggestions again. |
+| Combine two courses | Drag one course onto another to merge their files by category. **Undo** restores both courses. |
 | File an exam under Analyse | Check the file and choose **Move** → **Course & category** → **Analyse** and **Exam**. The ZIP path becomes `Analyse/exam/`. |
 | See exams from every course | Open **All files** → **Filter** → **Exam**. Choose **PDFs** to narrow the list further. |
 | Check the final result | Choose **Export ZIP** to review the full workspace. Filters only change the list you see. |
@@ -74,7 +78,8 @@ Drop files or a folder onto the start screen, or choose **Set up folders first**
 | Task | What you can do |
 | --- | --- |
 | Rename a set | Number files in selection order, drag to reorder and compare old and new names before applying. |
-| Match solutions | Link answers to TDs or exams and filter for exercises that still need a solution. |
+| Match solutions | Pin either a TD, exam or solution. Choose a match on the other file or drag it onto the pin. **Link solution** still works with two checked files. |
+| Set files aside | Use the clock beside a file to move it to **Decide later**. Return it, move it to a folder or include it in the ZIP for later review. |
 | Merge documents | Combine PDFs and images, reorder whole files or individual pages, and rotate images. |
 | Group files | Move all files with a chosen extension into one folder, even across subfolders. |
 | Review duplicates | Find byte-for-byte matches by content, hide extra copies from the ZIP and restore them later. |

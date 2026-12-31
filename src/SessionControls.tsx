@@ -18,7 +18,9 @@ export function SessionControls({
   reset: () => void
   empty: boolean
 }) {
-  const [status, show] = useState(store ? t.saved : t.noStorage)
+  const [status, show] = useState<'saved' | 'saving' | 'noStorage' | 'conflictTab' | 'storageError'>(
+    store ? 'saved' : 'noStorage',
+  )
   const [confirm, ask] = useState(false)
   const [busy, wait] = useState(false)
   const first = useRef(true)
@@ -28,14 +30,14 @@ export function SessionControls({
       return
     }
     let current = true
-    show(t.saving)
+    show('saving')
     store
       .write({ history, view })
       .then(() => {
-        if (current) show(t.saved)
+        if (current) show('saved')
       })
       .catch(() => {
-        if (current) show(store.conflict ? t.conflictTab : t.storageError)
+        if (current) show(store.conflict ? 'conflictTab' : 'storageError')
       })
     return () => {
       current = false
@@ -47,13 +49,13 @@ export function SessionControls({
       await store?.write(null)
       reset()
     } catch {
-      show(store?.conflict ? t.conflictTab : t.storageError)
+      show(store?.conflict ? 'conflictTab' : 'storageError')
       ask(false)
       wait(false)
     }
   }
-  const ok = status === t.saved
-  const saving = status === t.saving
+  const ok = status === 'saved'
+  const saving = status === 'saving'
   useEffect(() => {
     if (ok || (!history.past.length && !history.future.length)) return
     const warn = (e: BeforeUnloadEvent) => {
@@ -70,7 +72,7 @@ export function SessionControls({
     <>
       <span role="status" className={'status ' + (ok || saving ? '' : 'danger')}>
         {ok ? <CircleCheck /> : saving ? <LoaderCircle /> : <TriangleAlert />}
-        {status}
+        {t[status]}
       </span>
       <i className="divider" />
       <button className="tool shortcut" onClick={() => ask(true)}>

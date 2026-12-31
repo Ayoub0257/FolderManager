@@ -1,6 +1,6 @@
 import { key, type Course, type Entry, type Folder, type Workspace } from './model'
-import { invalidChars, nameError, reserved, type Destination } from './organize'
-import { t } from './text'
+import { changeFiles, invalidChars, nameError, reserved, typeLabel, type Destination } from './organize'
+import { language, t } from './text'
 
 export const loose = 'unsorted'
 export const typeId = (course: string, type: string) => course + '/' + type
@@ -10,6 +10,14 @@ export interface Branch extends Folder {
   course?: Course
   type?: string
   owner?: string
+}
+
+// Localize built-in labels only. The original path is still used for filing and export.
+export function folderLabel(node: Branch) {
+  if (node.id === loose) return t.unsorted
+  if (node.type === node.name) return typeLabel(node.name)
+  if (node.autoCategory && language === 'fr') return node.name === 'Others' ? t.others : typeLabel(node.name)
+  return node.name
 }
 
 // Course/type destinations also have stable IDs, so renaming a parent never rewrites source paths.
@@ -53,6 +61,9 @@ export function hierarchy(work: Workspace) {
   function within(folder: string, ancestor: string) {
     return lineage(folder).some((n) => n.id === ancestor)
   }
+  function displayPath(id: string) {
+    return language === 'fr' ? lineage(id).map(folderLabel).join('/') : path(id)
+  }
   function destination(id: string, exact = false): Destination {
     const node = nodes.get(id)
     if (!node || id === loose) return { course: null, folder: undefined }
@@ -69,7 +80,7 @@ export function hierarchy(work: Workspace) {
     children.set(node.parent, siblings)
   }
   for (const file of work.files) {
-    if (file.hidden) continue
+    if (file.hidden || file.deferred) continue
     const id = locationOf(file)
     const items = direct.get(id) || []
     items.push(file)
@@ -79,12 +90,17 @@ export function hierarchy(work: Workspace) {
   const sorted = [...nodes.values()].sort((a, b) =>
     path(a.id).localeCompare(path(b.id), undefined, { numeric: true }),
   )
-  return { nodes, children, counts, direct, sorted, lineage, path, within, destination }
+  return { nodes, children, counts, direct, sorted, lineage, path, displayPath, within, destination }
 }
 
 export type Hierarchy = ReturnType<typeof hierarchy>
+export function mergeTarget(tree: Hierarchy, id: string, parent: string | null) {
+  if (parent && tree.nodes.get(id)?.course) return tree.nodes.get(parent)?.course
+}
+
 export function folderError(tree: Hierarchy, name: string, parent: string | null, id?: string) {
   if (id && parent && tree.within(parent, id)) return t.loop
+  if (id && mergeTarget(tree, id, parent)) return ''
   return nameError(
     name,
     (tree.children.get(parent) || []).filter((n) => n.id !== id).map((n) => n.name),
@@ -115,24 +131,39 @@ export function relocate(work: Workspace, node: Branch, parent: string | null) {
   }
 }
 
-export function deleteCourse(work: Workspace, id: string) {
-  const removed = new Set([id, ...work.types.map((type) => typeId(id, type))])
-  const rootNames = new Set(
-    (hierarchy(work).children.get(null) || []).filter((n) => !removed.has(n.id)).map((n) => key(n.name)),
-  )
+// With a destination, merge by category ID even when a category folder has
+// been renamed. Without one, return files to Unsorted as in Delete course.
+export function removeCourse(work: Workspace, id: string, into: string | null = null) {
+  const tree = hierarchy(work)
+  if (into && (!mergeTarget(tree, id, into) || tree.within(into, id))) return work
+  const replacements = new Map<string, string | null>([[id, into]])
+  for (const type of work.types) replacements.set(typeId(id, type), into && typeId(into, type))
+  const names = new Map<string | null, Set<string>>()
   function keepChild<T extends Course>(node: T): T {
-    if (!node.parent || !removed.has(node.parent)) return node
+    if (!node.parent || !replacements.has(node.parent)) return node
+    const parent = replacements.get(node.parent)!
+    let taken = names.get(parent)
+    if (!taken) {
+      const siblings = tree.children.get(parent) || []
+      taken = new Set(siblings.filter((n) => !replacements.has(n.id)).map((n) => key(n.name)))
+      names.set(parent, taken)
+    }
     let name = node.name
-    for (let i = 2; rootNames.has(key(name)); i++) name = node.name.slice(0, 240) + ' (' + i + ')'
-    rootNames.add(key(name))
-    return { ...node, name, parent: null }
+    for (let i = 2; taken.has(key(name)); i++) name = node.name.slice(0, 240) + ' (' + i + ')'
+    taken.add(key(name))
+    return { ...node, name, parent }
   }
-  return {
+  const next = {
     ...work,
     courses: work.courses.filter((c) => c.id !== id).map(keepChild),
-    folders: work.folders?.filter((f) => !removed.has(f.id)).map(keepChild),
-    files: work.files.map((f) => (f.course === id ? { ...f, course: null, folder: undefined } : f)),
+    folders: work.folders?.filter((f) => !replacements.has(f.id)).map(keepChild),
   }
+  return changeFiles(next, (file) => {
+    const owner = file.folder && tree.destination(file.folder)
+    if (file.course !== id && (!owner || owner.course !== id)) return file
+    const folder = into && file.folder && !replacements.has(file.folder) ? file.folder : undefined
+    return { ...file, course: into, folder }
+  })
 }
 
 // Recreate each imported directory once, without changing the file's original path or bytes.

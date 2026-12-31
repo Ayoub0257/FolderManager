@@ -4,6 +4,7 @@ import { t } from './text'
 export type Destination = { course?: string | null; type?: string; folder?: string }
 export type Scope = Destination & { special?: 'duplicates' | 'selection'; missing?: 'td' | 'exam' }
 export const typeLabel = (type: string) => (Object.hasOwn(t.defaultTypes, type) ? t.defaultTypes[type] : type)
+export const typeClass = (type: string) => 'type-' + (Object.hasOwn(t.defaultTypes, type) ? type : 'custom')
 export const categoryLabel = (type: string) =>
   type === 'td' ? t.exercises : type === 'cours' ? t.lectureNotes : typeLabel(type)
 
@@ -28,9 +29,17 @@ export function move(work: Workspace, ids: string[], dest: Destination): Workspa
   return changeFiles(work, (f) => {
     if (!selected.has(f.id)) return f
     const folder = 'course' in dest || 'folder' in dest || f.course ? dest.folder : f.folder
-    if (inScope(f, dest) && f.folder === folder) return f
-    return { ...f, ...dest, folder }
+    const manualType = dest.type ? true : f.manualType
+    if (!f.deferred && inScope(f, dest) && f.folder === folder && manualType === f.manualType) return f
+    return { ...f, ...dest, folder, manualType, deferred: undefined }
   })
+}
+
+export function setDeferred(work: Workspace, ids: string[], deferred: boolean): Workspace {
+  const selected = new Set(ids)
+  return changeFiles(work, (file) =>
+    selected.has(file.id) && !file.hidden && !!file.deferred !== deferred ? { ...file, deferred } : file,
+  )
 }
 
 export const invalidChars = /[<>:"/\\|?*\u0000-\u001F]/g
@@ -54,10 +63,37 @@ export function solutionIds(files: Entry[]) {
 
 export const isExercise = (f: Entry) => f.type === 'td' || f.type === 'exam'
 
+export const solutionStem = (question: Entry) => question.stem + '_solution'
+export function validSolution(question: Entry, answer: Entry) {
+  const stem = solutionStem(question)
+  return question.id !== answer.id && validName(stem) && stem.length + answer.ext.length <= 255
+}
+
+// The full dialog, pinned choices and drag-and-drop all apply the same edit.
+export function linkSolution(work: Workspace, question: Entry, answer: Entry, type: string) {
+  if (!validSolution(question, answer)) return work
+  return changeFiles(work, (f) => {
+    if (f.id === question.id)
+      return { ...f, type, manualType: true, folder: f.course ? undefined : f.folder, linkedTo: undefined }
+    if (f.id === answer.id)
+      return {
+        ...f,
+        type: 'solution',
+        manualType: true,
+        course: question.course,
+        folder: question.course ? undefined : f.folder,
+        linkedTo: question.id,
+        stem: solutionStem(question),
+      }
+    return f
+  })
+}
+
 // Keep solution names synchronized with their exercise, including after batch edits.
 export function changeFiles(work: Workspace, change: (file: Entry) => Entry): Workspace {
   const changed = work.files.map(change)
   const tds = new Map(changed.filter(isExercise).map((f) => [f.id, f]))
+  const renamed = new Set(changed.filter((f, i) => f.stem !== work.files[i].stem).map((f) => f.id))
   const files = changed.map((file, i) => {
     if (!file.linkedTo) return file
     const td = tds.get(file.linkedTo)
@@ -68,7 +104,8 @@ export function changeFiles(work: Workspace, change: (file: Entry) => Entry): Wo
     ) {
       return { ...file, linkedTo: undefined }
     }
-    const stem = td.stem + '_solution'
+    // Auto-organized names can retain a suffix like "corrigé" until the question is renamed.
+    const stem = renamed.has(td.id) ? solutionStem(td) : file.stem
     if (file.stem === stem && file.course === td.course) return file
     return { ...file, course: td.course, stem, folder: file.course === td.course ? file.folder : undefined }
   })

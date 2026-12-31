@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import {
   ChevronLeft,
@@ -66,7 +66,7 @@ export function Thumbnail({ file, page = 1 }: { file: Entry; page?: number }) {
       } catch {
         if (!controller.signal.aborted) fail(true)
       } finally {
-        await doc?.destroy()
+        await doc?.loadingTask.destroy()
       }
     })
     return () => controller.abort()
@@ -105,7 +105,7 @@ function Paper({
   num: number
   width: number
   rotation: number
-  error: (msg: string) => void
+  error: (msg: ReturnType<typeof pdfError>) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLCanvasElement>(null)
@@ -140,7 +140,7 @@ function Content({ file, zoom }: { file: Entry; zoom: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, size] = useState(0)
   const [doc, setDoc] = useState<Reading>()
-  const [error, fail] = useState('')
+  const [error, fail] = useState<ReturnType<typeof pdfError> | 'brokenImage'>()
   const [page, setPage] = useState(1)
   const [ratio, aspect] = useState(1)
   const type = kind(file)
@@ -201,7 +201,7 @@ function Content({ file, zoom }: { file: Entry; zoom: number }) {
           <div className="blank">
             <FileWarning size={30} />
             <h3 dir="auto">{type === 'other' ? t.noPreview : file.name}</h3>
-            <p>{error || t.unavailable}</p>
+            <p>{error ? t[error] : t.unavailable}</p>
           </div>
         ) : doc ? (
           Array.from({ length: doc.numPages }, (_, i) => (
@@ -214,7 +214,7 @@ function Content({ file, zoom }: { file: Entry; zoom: number }) {
               draggable={false}
               src={src}
               onLoad={(e) => aspect(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
-              onError={() => fail(t.brokenImage)}
+              onError={() => fail('brokenImage')}
               style={{
                 width: sideways ? w * ratio : w,
                 transform: 'translate(-50%, -50%) rotate(' + file.rotation + 'deg)',
@@ -257,14 +257,25 @@ function Content({ file, zoom }: { file: Entry; zoom: number }) {
   )
 }
 
-export function Preview({ file, rotate }: { file?: Entry; rotate: () => void }) {
+export function Preview({
+  file,
+  rotate,
+  standalone,
+  typeMenu,
+}: {
+  file?: Entry
+  rotate: () => void
+  standalone: boolean
+  typeMenu: ReactNode
+}) {
   const [zoom, setZoom] = useState(100)
   const [full, expand] = useState(false)
   const [dim, setDim] = useState(true)
   const off = !file || kind(file) === 'other'
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (full && e.key === 'Escape' && !document.querySelector('dialog[open]')) expand(false)
+      if (full && e.key === 'Escape' && !document.querySelector('dialog[open], .preview .popup'))
+        expand(false)
     }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
@@ -277,10 +288,16 @@ export function Preview({ file, rotate }: { file?: Entry; rotate: () => void }) 
     <section className={'preview' + (full ? ' full' : '') + (dim ? ' dim' : '')}>
       <div className="row preview-tools">
         <div className="preview-title">
-          <h2>
-            <Eye />
-            {t.preview}
-          </h2>
+          {(standalone || full) && typeMenu ? (
+            <div className="file-type" key={file?.id}>
+              {typeMenu}
+            </div>
+          ) : (
+            <h2>
+              <Eye />
+              {t.preview}
+            </h2>
+          )}
           {file && (
             <bdi className="truncate" title={newName(file)}>
               {newName(file)}

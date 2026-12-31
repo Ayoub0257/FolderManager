@@ -15,6 +15,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  FilePlus2,
   FolderInput,
   Ellipsis,
   Pencil,
@@ -29,12 +30,12 @@ import { Menu, Tool } from './UI'
 import { Editor } from './Rename'
 import { t } from './text'
 import { kind, newName, type Course, type Entry, type Workspace } from './model'
-import { typeLabel, type Destination, type Scope } from './organize'
-import { loose, type Branch, type Hierarchy } from './folders'
+import { typeClass, type Destination, type Scope } from './organize'
+import { folderLabel, loose, type Branch, type Hierarchy } from './folders'
 import type { FolderEdit } from './FolderDialogs'
+import { dragFiles, draggedIds, dragType } from './drag'
 
 export type Setup = { kind: 'add' | 'type' } | { kind: 'edit' | 'delete'; course: Course }
-export const dragType = 'application/x-coursefold'
 const folderDrag = 'application/x-coursefold-folder'
 
 interface TreeProps {
@@ -42,6 +43,7 @@ interface TreeProps {
   toggle: (ids: string[]) => void
   duplicates: number
   work: Workspace
+  labels: Map<string, string>
   scope: Scope
   navigate: (scope: Scope) => void
   setup: (state: Setup) => void
@@ -54,6 +56,8 @@ interface TreeProps {
   openFile: (file: Entry, ctrl: boolean, shift: boolean) => void
   renameFile: (file: Entry, value: string) => void
   draft: boolean
+  importHere: () => void
+  newTextFile: () => void
   tools: ReactNode
 }
 
@@ -67,7 +71,7 @@ export function CategoryIcon({ type }: { type: string }) {
   }
   const builtin = Object.hasOwn(icons, type)
   const Icon = builtin ? icons[type as keyof typeof icons] : Tag
-  return <Icon size={16} className={'type-' + (builtin ? type : 'other')} />
+  return <Icon size={16} className={typeClass(type)} />
 }
 
 export function Tree({
@@ -75,6 +79,7 @@ export function Tree({
   toggle,
   duplicates,
   work,
+  labels,
   scope,
   navigate,
   setup,
@@ -87,9 +92,12 @@ export function Tree({
   openFile,
   renameFile,
   draft,
+  importHere,
+  newTextFile,
   tools,
 }: TreeProps) {
   const [target, hover] = useState('')
+  const [draggedCourse, dragCourse] = useState('')
   const [editing, edit] = useState('')
   const checkedSet = new Set(checked)
   const n = work.files.length
@@ -112,11 +120,12 @@ export function Tree({
         const data = e.dataTransfer.getData(dragType)
         const folder = e.dataTransfer.getData(folderDrag)
         hover('')
+        dragCourse('')
         if (!data && !folder) return
         e.preventDefault()
         e.stopPropagation()
         if (folder) moveFolder(folder, id)
-        else if (data && dest) onMove(JSON.parse(data), dest)
+        else if (data && dest) onMove(draggedIds(e), dest)
       },
     }
   }
@@ -144,12 +153,9 @@ export function Tree({
         key={file.id}
         className={'tree-file' + (focus === file.id ? ' focused' : '') + (picking ? ' marked' : '')}
         draggable={editing !== file.id}
-        onDragStart={(e) => {
-          e.dataTransfer.effectAllowed = 'move'
-          e.dataTransfer.setData(dragType, JSON.stringify(picking ? checked : [file.id]))
-        }}
+        onDragStart={(e) => dragFiles(e, file, checked)}
       >
-        <Icon size={15} className={'format-' + kind(file)} />
+        <Icon size={15} className={typeClass(labels.get(file.id)!)} />
         {editing === file.id ? (
           <Editor
             file={file}
@@ -184,11 +190,12 @@ export function Tree({
     )
   }
   function renderNode(node: Branch): ReactNode {
-    const { id, name, course, type } = node
+    const { id, course, type } = node
     const open = expanded.includes(id)
     const change = () => toggle(open ? expanded.filter((v) => v !== id) : [...expanded, id])
-    const label = id === loose ? t.unsorted : type === name ? typeLabel(type) : name
+    const label = folderLabel(node)
     const count = tree.counts.get(id) || 0
+    const merging = course && target === id && draggedCourse && !tree.within(id, draggedCourse)
     if (
       draft &&
       !count &&
@@ -213,7 +220,9 @@ export function Tree({
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move'
             e.dataTransfer.setData(folderDrag, id)
+            if (course) dragCourse(id)
           }}
+          onDragEnd={() => dragCourse('')}
           onKeyDown={(e) => {
             if (e.key === 'F2' && id !== loose) {
               e.preventDefault()
@@ -234,7 +243,7 @@ export function Tree({
           <button
             className="course-title"
             aria-current={active ? 'page' : undefined}
-            title={tree.path(id)}
+            title={tree.displayPath(id)}
             onClick={() => {
               navigate({ folder: id })
               if (!open) change()
@@ -247,7 +256,7 @@ export function Tree({
             <bdi className="truncate">{label}</bdi>
             {index >= 0 && index < 9 && <kbd>{index + 1}</kbd>}
           </button>
-          <span className={course ? 'course-count' : 'folder-count'}>{count}</span>
+          <span className={course ? 'course-count' : 'folder-count'}>{merging ? t.merge : count}</span>
           {id !== loose && (
             <Menu
               label={(course ? t.courseMenu : t.folderMenu) + label}
@@ -298,30 +307,39 @@ export function Tree({
         {!!checked.length && nav({ special: 'selection' }, t.scopeSelection, <ListChecks />, checked.length)}
       </div>
       <div className="group explore">
-        <h4 {...drop(null)}>
-          {t.folders}
-          <Tool label={t.collapseAll} onClick={() => toggle([])}>
-            <ChevronsDownUp size={16} />
-          </Tool>
-        </h4>
+        <div className="explorer-head" {...drop(null)}>
+          <h4>{t.folders}</h4>
+          <div className="explorer-actions">
+            {!draft && (
+              <Menu
+                label={t.newFile}
+                className="tool"
+                align="floating"
+                items={[
+                  { label: t.chooseFiles, icon: <Files size={16} />, action: importHere },
+                  { label: t.textFile, icon: <FileText size={16} />, action: newTextFile },
+                ]}
+              >
+                <FilePlus2 size={16} />
+              </Menu>
+            )}
+            <Tool
+              label={t.newFolder}
+              onClick={() => editFolder({ kind: 'create', parent: scope.folder || null })}
+            >
+              <FolderPlus size={16} />
+            </Tool>
+            <Tool label={t.addCourse} onClick={() => setup({ kind: 'add' })}>
+              <BookPlus size={16} />
+            </Tool>
+            <Tool label={t.collapseAll} onClick={() => toggle([])}>
+              <ChevronsDownUp size={16} />
+            </Tool>
+          </div>
+          {!!n && tools}
+        </div>
         <div className="tree-scroll">{(tree.children.get(null) || []).map(renderNode)}</div>
-        <div className="create-actions">
-          <button onClick={() => editFolder({ kind: 'create', parent: scope.folder || null })}>
-            <FolderPlus size={16} />
-            {t.newFolder}
-          </button>
-          <button onClick={() => setup({ kind: 'add' })}>
-            <BookPlus size={16} />
-            {t.addCourse}
-          </button>
-        </div>
       </div>
-      {!!n && (
-        <div className="group utilities">
-          <h4>{t.tools}</h4>
-          {tools}
-        </div>
-      )}
       {!!n && (
         <div className="progress">
           <div className="row">

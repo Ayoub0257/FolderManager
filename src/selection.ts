@@ -9,7 +9,7 @@ export function useSelection(view: View, files: Entry[]) {
   const anchor = useRef(focus)
   const includeFocus = useRef(true)
   const index = new Map(files.map((f) => [f.id, f]))
-  const checked = ids.filter((id) => index.has(id))
+  const checked = ids.filter((id) => index.has(id) && !index.get(id)!.deferred)
   function preview(id: string) {
     includeFocus.current = true
     anchor.current = id

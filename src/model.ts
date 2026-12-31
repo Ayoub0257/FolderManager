@@ -9,8 +9,11 @@ export interface Entry {
   linkedTo?: string
   hash?: string
   hidden?: boolean
+  deferred?: boolean
   course: string | null
   type: string
+  // An explicit choice (including Other) takes priority over filename suggestions.
+  manualType?: boolean
   folder?: string
 }
 
@@ -24,9 +27,11 @@ export interface Folder {
   name: string
   parent: string | null
   imported?: boolean
+  autoCategory?: boolean
 }
 export interface Workspace {
   sample?: boolean
+  pins?: string[]
   files: Entry[]
   courses: Course[]
   types: string[]

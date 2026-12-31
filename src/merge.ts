@@ -40,7 +40,7 @@ export async function inspectFile(file: Entry, signal: AbortSignal, nested = fal
     }
     return inputs
   } finally {
-    await doc.destroy()
+    await doc.loadingTask.destroy()
   }
 }
 

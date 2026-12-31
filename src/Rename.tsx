@@ -1,7 +1,16 @@
 import { useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { key, newName, type Entry, type Workspace } from './model'
-import { changeFiles, isExercise, suggestedNumber, validName } from './organize'
+import {
+  changeFiles,
+  isExercise,
+  linkSolution,
+  solutionStem,
+  suggestedNumber,
+  validName,
+  validSolution,
+} from './organize'
+import { classify, looksLikeAnswer } from './auto'
 import { Reorder } from './Reorder'
 import { DestinationFields } from './Setup'
 import { t } from './text'
@@ -77,7 +86,7 @@ export function Batch({
     const updates = new Map(
       items.map((file, i) => [
         file.id,
-        { ...file, course, type, folder: undefined, stem: names[i], linkedTo: undefined },
+        { ...file, course, type, manualType: true, folder: undefined, stem: names[i], linkedTo: undefined },
       ]),
     )
     save(changeFiles(work, (f) => updates.get(f.id) || f))
@@ -158,13 +167,6 @@ export function Batch({
   )
 }
 
-function looksLikeAnswer(file: Entry) {
-  return (
-    file.type === 'solution' ||
-    /(?:^|[\\s_.-])(sol(?:ution)?s?|correction|corrig[ée]|answer|حل)(?:$|[^a-z])/i.test(file.stem)
-  )
-}
-
 export function LinkSolution({
   work,
   file,
@@ -172,7 +174,10 @@ export function LinkSolution({
   save,
   close,
 }: RenameProps & { file?: Entry; checked: Entry[] }) {
-  const files = work.files.filter((f) => !f.hidden)
+  // Keep existing pairs editable even if their other half was set aside.
+  const files = work.files.filter(
+    (f) => !f.hidden && (!f.deferred || (file && (f.linkedTo === file.id || f.id === file.linkedTo))),
+  )
   const pair = checked.length === 2 ? checked : []
   const prior = files.find((f) => f.linkedTo === file?.id && !!file)
   const answer =
@@ -193,38 +198,22 @@ export function LinkSolution({
     (exercises.length === 1 ? exercises[0] : undefined)
   const [exercise, choose] = useState(first?.id || '')
   const [solution, select] = useState(answer?.id || '')
-  const [kind, setKind] = useState(
-    first?.type === 'exam' || /exam|امتحان/i.test(first?.stem || '') ? 'exam' : 'td',
-  )
+  function questionType(f: Entry) {
+    const type = isExercise(f) ? f.type : classify(f, work)?.type
+    return type === 'exam' || type === 'td' ? type : undefined
+  }
+  const [kind, setKind] = useState<string>(() => (first && questionType(first)) || 'td')
   const question = files.find((f) => f.id === exercise)
   const response = files.find((f) => f.id === solution)
-  const stem = (question?.stem || '') + '_solution'
-  const valid = validName(stem) && stem.length + (response?.ext.length || 0) <= 255
+  const valid = question && response && validSolution(question, response)
   const option = (f: Entry) => (
     <option key={f.id} value={f.id}>
       {newName(f)}
       {f.path !== f.name ? ' — ' + f.path : ''}
     </option>
   )
-  const canSave = !!(question && response && valid && question !== response)
   function submit() {
-    if (!question || !response || !canSave) return
-    save(
-      changeFiles(work, (f) => {
-        if (f === question)
-          return { ...f, type: kind, folder: f.course ? undefined : f.folder, linkedTo: undefined }
-        if (f === response)
-          return {
-            ...f,
-            type: 'solution',
-            course: question.course,
-            folder: question.course ? undefined : f.folder,
-            linkedTo: question.id,
-            stem,
-          }
-        return f
-      }),
-    )
+    if (question && response && valid) save(linkSolution(work, question, response, kind))
   }
   return (
     <Dialog title={t.pair} close={close}>
@@ -248,7 +237,8 @@ export function LinkSolution({
                 const id = e.target.value
                 choose(id)
                 const entry = files.find((f) => f.id === id)
-                if (entry && isExercise(entry)) setKind(entry.type)
+                const type = entry && questionType(entry)
+                if (type) setKind(type)
               }}
             >
               <option value="">{t.choosePair}</option>
@@ -269,7 +259,7 @@ export function LinkSolution({
               onClick={() => {
                 choose(solution)
                 select(exercise)
-                setKind(response.type === 'exam' || /exam|امتحان/i.test(response.stem) ? 'exam' : 'td')
+                setKind(questionType(response) || 'td')
               }}
             >
               {t.swap}
@@ -279,7 +269,7 @@ export function LinkSolution({
           {question && response && (
             <div className="pair-output">
               <small>{t.result}</small>
-              <bdi className="truncate changed">{stem + response.ext}</bdi>
+              <bdi className="truncate changed">{solutionStem(question) + response.ext}</bdi>
               {!valid && <small className="danger">{t.invalid}</small>}
             </div>
           )}
@@ -300,7 +290,7 @@ export function LinkSolution({
         <button className="btn" onClick={close}>
           {t.cancel}
         </button>
-        <button className="btn primary" disabled={!canSave} onClick={submit}>
+        <button className="btn primary" disabled={!valid} onClick={submit}>
           {t.link}
         </button>
       </div>

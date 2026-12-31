@@ -30,6 +30,7 @@ p {
 }
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -56,6 +57,7 @@ button:disabled {
 }
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
   outline: 3px solid #92b7ff;
@@ -274,6 +276,7 @@ footer svg.lucide {
   grid-template-columns: var(--left, clamp(224px, 19vw, 308px)) 1px minmax(0, 1fr) 1px var(--right, 34vw);
 }
 main > section,
+.preview,
 aside {
   display: flex;
   flex-direction: column;
@@ -367,19 +370,22 @@ h4 {
   color: var(--blue);
 }
 .type-cours {
-  color: #3774f5;
+  color: #174fbe;
 }
 .type-td {
-  color: #8b5be7;
+  color: #b52334;
 }
 .type-solution {
-  color: #16a47a;
+  color: #087044;
 }
 .type-exam {
-  color: #e79221;
+  color: #984900;
 }
 .type-other {
-  color: #78869c;
+  color: #52617a;
+}
+.type-custom {
+  color: #7430b6;
 }
 .center {
   container-type: inline-size;
@@ -618,10 +624,10 @@ p {
 }
 .file-grid {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1.24fr) minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr) 96px var(--tools-width, 64px);
   align-items: center;
-  gap: 12px;
-  padding: 0 22px;
+  gap: 10px;
+  padding: 0 18px;
 }
 .table-head {
   background: var(--pale);
@@ -774,13 +780,9 @@ p {
   font-size: 13.5px;
 }
 .course > .tool,
-.course .menu > .tool,
-h4 .tool {
+.course .menu > .tool {
   height: 25px;
   min-width: 23px;
-}
-h4 .tool {
-  margin-right: -3px;
 }
 .course-title {
   flex: 1;
@@ -893,6 +895,7 @@ label {
   min-width: 0;
 }
 label input,
+label textarea,
 label select,
 .edit-name {
   padding: 10px 12px;
@@ -903,6 +906,10 @@ label select,
   width: 100%;
   min-width: 0;
   font-size: 14px;
+}
+label textarea {
+  resize: vertical;
+  line-height: 1.5;
 }
 label small {
   font-size: 12px;
@@ -1141,6 +1148,7 @@ footer dialog {
   font-size: 14px;
 }
 .preview {
+  flex: 1;
   container-type: inline-size;
 }
 @container (max-width:370px) {

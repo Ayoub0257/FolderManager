@@ -16,6 +16,7 @@ export function ExportDialog({
 }) {
   const entries = useMemo(() => plan(work), [work])
   const folders = new Set(entries.map((e) => e.folder))
+  const deferred = entries.filter((e) => e.file.deferred)
   const changed = entries.some((e) => e.adjusted)
   const [progress, set] = useState<number>()
   const [failed, fail] = useState(false)
@@ -53,6 +54,11 @@ export function ExportDialog({
       <p>
         {t.retained} {excluded ? t.excluded(excluded) : ''}
       </p>
+      {!!deferred.length && (
+        <p role="alert" className="warning">
+          {t.laterWarning(deferred.length, deferred[0].folder)}
+        </p>
+      )}
       {changed && <p className="warning">{t.warning}</p>}
       <div className="paths">
         {entries.map(({ file, path, adjusted }) => (

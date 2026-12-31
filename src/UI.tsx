@@ -168,11 +168,13 @@ export function Dialog({
   close,
   children,
   wide = false,
+  drawer = false,
 }: {
   title: string
   close: () => void
   children: ReactNode
   wide?: boolean
+  drawer?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -185,7 +187,7 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-label={title}
-      className={wide ? 'wide' : ''}
+      className={drawer ? 'drawer' : wide ? 'wide' : ''}
       onCancel={(e) => {
         e.preventDefault()
         close()

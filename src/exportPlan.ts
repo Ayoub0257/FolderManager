@@ -15,8 +15,11 @@ function safe(value: string) {
 export function plan(work: Workspace) {
   const tree = hierarchy(work)
   const used = new Set(tree.sorted.map((n) => key(tree.path(n.id))))
+  const trayName = 'Decide later'
+  let tray = trayName
+  for (let i = 2; used.has(key(tray)); i++) tray = trayName + ' (' + i + ')'
   return work.files.map((file) => {
-    const folder = tree.path(locationOf(file))
+    const folder = file.deferred ? tray : tree.path(locationOf(file))
     const stem = safe(file.stem)
     const ext = file.ext.replace(invalidChars, '_').replace(/[ .]+$/, '')
     let path = ''

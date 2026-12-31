@@ -50,6 +50,7 @@ Playwright uses isolated browser contexts and a separate server at `127.0.0.1:51
 | Responsive layout and themes | [style.css](../src/style.css), [workspace.css](../src/workspace.css) |
 | Courses, categories and folders | [Setup.tsx](../src/Setup.tsx), [FolderDialogs.tsx](../src/FolderDialogs.tsx) |
 | Filing and naming rules | [folders.ts](../src/folders.ts), [organize.ts](../src/organize.ts), [auto.ts](../src/auto.ts) |
+| Pin matching, tray and drag-and-drop | [matches.ts](../src/matches.ts), [ReviewPanel.tsx](../src/ReviewPanel.tsx), [review.css](../src/review.css), [drag.ts](../src/drag.ts) |
 | Session state and undo | [model.ts](../src/model.ts), [session.ts](../src/session.ts), [history.ts](../src/history.ts) |
 | Previews and page merging | [pdf.ts](../src/pdf.ts), [pdfImport.worker.ts](../src/pdfImport.worker.ts), [merge.ts](../src/merge.ts) |
 | ZIP planning and export | [exportPlan.ts](../src/exportPlan.ts), [Export.tsx](../src/Export.tsx) |

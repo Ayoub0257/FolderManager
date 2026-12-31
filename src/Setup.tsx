@@ -3,7 +3,7 @@ import { BookMarked, Folder, FolderPlus, Plus } from 'lucide-react'
 import type { Workspace } from './model'
 import type { Setup } from './Tree'
 import { Dialog } from './UI'
-import { deleteCourse, folderError, hierarchy, loose, storeFolder } from './folders'
+import { removeCourse, folderError, hierarchy, loose, storeFolder } from './folders'
 import { FolderSelect } from './FolderDialogs'
 import { categoryLabel, move, nameError } from './organize'
 import { t } from './text'
@@ -32,7 +32,7 @@ export function SetupDialog({
           .map((n) => n.name)
   const message = nameError(name, check)
   function submit() {
-    if (edit.kind === 'delete') save(deleteCourse(work, id))
+    if (edit.kind === 'delete') save(removeCourse(work, id))
     else if (!message) {
       if (edit.kind === 'type') save({ ...work, types: [...work.types, name] })
       else

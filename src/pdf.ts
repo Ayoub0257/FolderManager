@@ -1,14 +1,15 @@
 import type { PDFDocumentProxy, PDFWorker } from 'pdfjs-dist'
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+// Emit a .js worker. Some Windows static servers serve .mjs as plain text.
+import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url'
 import { t } from './text'
 
-export function pdfError(error: unknown) {
+export function pdfError(error: unknown): 'collectionReadError' | 'password' | 'broken' | 'pdfReadError' {
   if (error instanceof Error) {
-    if (error.name === 'CollectionError') return t.collectionReadError
-    if (error.name === 'PasswordException') return t.password
-    if (error.name === 'InvalidPDFException') return t.broken
+    if (error.name === 'CollectionError') return 'collectionReadError'
+    if (error.name === 'PasswordException') return 'password'
+    if (error.name === 'InvalidPDFException') return 'broken'
   }
-  return t.pdfReadError
+  return 'pdfReadError'
 }
 
 // Keep rapid thumbnail churn from spawning one worker per file.
@@ -59,18 +60,20 @@ export interface Reading {
 // Older sessions can contain Coursefold collections. Always inspect each original
 // PDF separately for a merge instead of importing just the index page.
 export async function collectionParts(doc: PDFDocumentProxy) {
-  const attachments: Record<string, { filename: string; content: Uint8Array<ArrayBuffer> }> =
-    await doc.getAttachments()
-  const ordered = Object.keys(attachments)
-    .sort()
-    .map((key) => attachments[key])
+  const attachments = await doc.getAttachments()
   if (
-    !ordered.length ||
-    ordered.some(
-      ({ filename, content }) => !/^\d+ - .+\.pdf$/i.test(filename) || !(content instanceof Uint8Array),
-    )
+    !attachments?.size ||
+    [...attachments.values()].some(({ filename }) => !/^\d+ - .+\.pdf$/i.test(filename))
   )
     throw new DOMException(t.collectionReadError, 'CollectionError')
+  // PDF.js 6 loads attachment bytes separately from the catalog.
+  const ordered = []
+  for (const id of [...attachments.keys()].sort()) {
+    const { filename, content: embedded } = attachments.get(id)!
+    const content = embedded ?? (await doc.getAttachmentContent(id))
+    if (!content) throw new DOMException(t.collectionReadError, 'CollectionError')
+    ordered.push({ filename, content: content.slice() })
+  }
   return ordered
 }
 
@@ -81,14 +84,14 @@ export async function openReading(blob: Blob, signal: AbortSignal): Promise<Read
       parts: [],
       numPages: cover.numPages,
       getPage: (n) => cover.getPage(n),
-      destroy: () => cover.destroy(),
+      destroy: () => cover.loadingTask.destroy(),
     }
 
   const files: PDFDocumentProxy[] = []
   const parts: Reading['parts'] = []
   let numPages = 0
   const destroy = async () => {
-    await Promise.all(files.map((doc) => doc.destroy()))
+    await Promise.all(files.map((doc) => doc.loadingTask.destroy()))
   }
   try {
     for (const { filename, content } of await collectionParts(cover)) {
@@ -113,7 +116,7 @@ export async function openReading(blob: Blob, signal: AbortSignal): Promise<Read
     if (err instanceof Error && err.name === 'PasswordException') throw err
     throw new DOMException(t.collectionReadError, 'CollectionError')
   } finally {
-    await cover.destroy()
+    await cover.loadingTask.destroy()
   }
 }
 

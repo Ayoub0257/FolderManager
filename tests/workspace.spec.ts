@@ -39,6 +39,26 @@ test('sample previews, zoom, scroll, rotate, search and resize', async ({ page: 
   expect((await p.locator('aside').boundingBox())!.width).toBeGreaterThan(before!.width)
 })
 
+test('PDF previews and thumbnails work on hosts serving .mjs as plain text', async ({ page: p }) => {
+  // The Windows Python launcher can inherit this MIME mapping from the registry.
+  await p.route('**/*.mjs', async (route) => {
+    await route.fulfill({ response: await route.fetch(), contentType: 'text/plain' })
+  })
+  const started = p.waitForEvent('worker')
+  await sample(p)
+  expect(new URL((await started).url()).pathname).toMatch(/\.js$/)
+  await expect(p.locator('.file-row .thumb canvas').first()).toHaveAttribute('width', '150')
+  const canvas = p.locator('.paper canvas').first()
+  await expect
+    .poll(() =>
+      canvas.evaluate((el: HTMLCanvasElement) => {
+        const pixels = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data
+        return pixels.some((v, i) => i % 4 === 0 && v < 100 && pixels[i + 3] > 0)
+      }),
+    )
+    .toBe(true)
+})
+
 test('unsupported, bad and locked files and virtual scrolling', async ({ page: p }) => {
   await p
     .locator('input[type=file]')
@@ -77,6 +97,7 @@ test('folder picker keeps nested paths and external drop appends files', async (
   await expect(p.locator('.file-row')).toHaveCount(2)
 })
 async function addCourse(p: Page, name = 'Analyse') {
+  await p.locator('.explorer-head').hover()
   await button(p, 'Add course').click()
   await p.getByLabel('Course name').fill(name)
   await p.getByLabel('Course name').press('Enter')
@@ -115,7 +136,7 @@ test('courses, new categories, selection, moves and typing guards', async ({ pag
   await button(p, 'Course options for Algèbre').click()
   await button(p, 'Delete course').click()
   await button(p, 'Delete').click()
-  await expect(rows.first()).toContainText('Unsorted')
+  await expect(rows.first()).toHaveAttribute('title', 'Folder · Unsorted')
 })
 test('F2 validation, advance, click order, reorder, numbering and solution links', async ({
   page: p,
@@ -153,6 +174,7 @@ test('F2 validation, advance, click order, reorder, numbering and solution links
   await p.locator('dialog select').last().selectOption('td')
   await expect(p.getByLabel('Start number')).toHaveValue('4')
   await button(p, 'Cancel').click()
+  await button(p, 'Tools').click()
   await button(p, 'Link solution').click()
   await p.getByLabel('TD or exam').selectOption({ label: 'analyse_td1.pdf' })
   await p.locator('dialog button.primary').click()
@@ -168,10 +190,10 @@ test('F2 validation, advance, click order, reorder, numbering and solution links
   await button(p, 'TDs without a solution').click()
   await expect(rows).toHaveCount(2)
 })
-async function exportZip(p: Page) {
+async function exportZip(p: Page, label = 'Download ZIP') {
   const { default: JSZip } = await import('jszip')
   const pending = p.waitForEvent('download')
-  await button(p, 'Download ZIP').click()
+  await button(p, label).click()
   const path = await (await pending).path()
   return JSZip.loadAsync(readFileSync(path))
 }
@@ -332,6 +354,13 @@ test('IndexedDB restores bytes, ordered selection, courses and history, and clea
   ).toBe(0)
 })
 test('1280px desktop, WEBP, static assets only, and source preservation', async ({ page: p }, info) => {
+  const csp = await p.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  expect(
+    csp
+      ?.split(';')
+      .map((rule) => rule.trim())
+      .find((rule) => rule.startsWith('script-src ')),
+  ).toBe("script-src 'self' 'wasm-unsafe-eval'")
   const unexpected: string[] = []
   const errors: string[] = []
   p.on('pageerror', (e) => errors.push(e.message))
@@ -511,6 +540,7 @@ test('Windows reserved names are blocked and original extension case is kept', a
     .locator('input[type=file]')
     .first()
     .setInputFiles([file('notes.TXT', 'uncopied')])
+  await p.locator('.explorer-head').hover()
   await button(p, 'Add course').click()
   const name = p.getByLabel('Course name')
   await name.fill('CON.txt')
@@ -539,6 +569,7 @@ async function upload(p: Page, names: string[]) {
   await expect(p.locator('.file-row')).toHaveCount(names.length)
 }
 async function newFolder(p: Page, name: string) {
+  await p.locator('.explorer-head').hover()
   await button(p, 'New folder').click()
   await p.getByLabel('Folder name').fill(name)
   await button(p, 'Save').click()
@@ -589,8 +620,8 @@ test('category filters narrow the current view without moving files or limiting 
   await expect(p.locator('aside')).not.toContainText('File types')
   await choose('Exam')
   await expect(rows).toHaveCount(2)
-  await expect(rows.first()).toContainText('Analyse / exam')
-  await expect(rows.last()).toContainText('Algebra / exam')
+  await expect(rows.first()).toHaveAttribute('title', 'Folder · Analyse/exam')
+  await expect(rows.last()).toHaveAttribute('title', 'Folder · Algebra/exam')
   await choose('Images')
   await expect(rows).toHaveCount(1)
   await expect(rows).toContainText('Algebra_exam.png')
@@ -610,7 +641,9 @@ test('category filters narrow the current view without moving files or limiting 
   await choose('Exam')
   await button(p, 'Remove filter Exam').click()
   await expect(rows).toHaveCount(3)
-  await rows.first().locator('.folder-link').click()
+  await rows.first().click()
+  await button(p, 'More options').click()
+  await button(p, 'Show in folder').click()
   await expect(p.locator('h1')).toContainText('Analyse / exam')
   await button(p, 'Back to Analyse').click()
   await expect(rows).toHaveCount(2)
@@ -635,7 +668,7 @@ test('Move creates a new folder and moves the checked files as a single undoable
   await p.getByLabel('Folder name').fill('Reading')
   await p.locator('dialog button.primary').click()
   await expect(folderRow(p, 'Reading').locator('.folder-count')).toHaveText('2')
-  await expect(rows.nth(1)).toContainText('Unsorted')
+  await expect(rows.nth(1)).toHaveAttribute('title', 'Folder · Unsorted')
   await button(p, 'Undo').click()
   await expect(folderRow(p, 'Reading')).toHaveCount(0)
   await expect(folderRow(p, 'Unsorted').locator('.folder-count')).toHaveText('3')
@@ -655,7 +688,7 @@ test('a course and category added inside Move are selected for the current files
   await p.getByLabel('Category name').press('Enter')
   await expect(move.getByRole('combobox', { name: 'Category' })).toHaveValue('Lab')
   await move.getByRole('button', { name: 'Move', exact: true }).click()
-  await expect(p.locator('.file-row')).toContainText('Biology / Lab')
+  await expect(p.locator('.file-row')).toHaveAttribute('title', 'Folder · Biology/Lab')
   await button(p, 'Export ZIP').click()
   const zip = await exportZip(p)
   expect(Object.keys(zip.files)).toEqual(['Biology/Lab/report.txt'])
@@ -774,11 +807,13 @@ test('extension grouping is case-insensitive, can create a folder and uses every
   await upload(p, ['Intro.PDF', 'notes.pdf', 'notes.txt', 'B.csv'])
   await newFolder(p, 'Readings')
   await p.getByPlaceholder(/Search files/).fill('Intro')
+  await button(p, 'Tools').click()
   await button(p, 'Group by extension').click()
   await p.getByLabel('Extension', { exact: true }).selectOption('.pdf')
   await p.getByLabel('Destination folder').selectOption({ label: 'Readings' })
   await button(p, 'Move 2 files').click()
   await expect(p.locator('.file-row')).toHaveCount(2)
+  await button(p, 'Tools').click()
   await button(p, 'Group by extension').click()
   await p.getByLabel('Extension', { exact: true }).selectOption('.txt')
   await p.locator('dialog').getByRole('button', { name: 'New folder' }).click()
@@ -871,6 +906,7 @@ test('PDF picker sorts complete multi-page files naturally, preserving their int
     }),
   )
   await p.locator('input[type=file]').first().setInputFiles(items)
+  await button(p, 'Tools').click()
   await button(p, 'Merge PDFs').click()
   await button(p, 'Review order').click()
   await expect(p.locator('.sheets .order-row')).toHaveCount(4)
@@ -916,6 +952,7 @@ test('authorized PDF merging creates real pages with preserved text, order and s
   await p.locator('input[type=file]').first().setInputFiles(inputs)
   await expect(p.locator('.file-row')).toHaveCount(4)
   await p.keyboard.press('Control+a')
+  await button(p, 'Tools').click()
   await button(p, 'Merge PDFs').click()
   const issues = p.locator('.merge-issue')
   const dialog = p.locator('dialog')
@@ -963,13 +1000,14 @@ test('authorized PDF merging creates real pages with preserved text, order and s
       )
     }
   } finally {
-    await reader.destroy()
+    await reader.loadingTask.destroy()
   }
   await expect(p.getByRole('status')).toHaveText('Saved locally')
   await p.reload()
   await expect(p.locator('.paper')).toHaveCount(7)
   await button(p, 'Undo').click()
   await expect(p.locator('.file-row')).toHaveCount(4)
+  await button(p, 'Tools').click()
   await button(p, 'Merge PDFs').click()
   await expect(issues).toHaveCount(2)
   await expect(p.getByPlaceholder('Owner password')).toHaveValue('')
@@ -987,6 +1025,7 @@ test('merge flags owner access, open passwords and damage separately and accepts
   await p.locator('input[type=file]').first().setInputFiles(inputs)
   await expect(p.locator('.file-row')).toHaveCount(3)
   await p.keyboard.press('Control+a')
+  await button(p, 'Tools').click()
   await button(p, 'Merge PDFs').click()
   const issues = p.locator('.merge-issue')
   await expect(issues).toHaveCount(3)
@@ -996,6 +1035,7 @@ test('merge flags owner access, open passwords and damage separately and accepts
   await expect(button(p, 'Create PDF')).toHaveCount(0)
   await button(p, 'Cancel').click()
   await expect(p.locator('.selected')).toHaveCount(3)
+  await button(p, 'Tools').click()
   await button(p, 'Merge PDFs').click()
   for (const [i, width] of [305, 306, 307].entries()) {
     await expect(issues).toHaveCount(3 - i)
@@ -1042,6 +1082,7 @@ test('a 61-page merge handles an older collection and a readable PDF with incomp
     ])
   await expect(p.locator('.paper')).toHaveCount(49)
   await p.keyboard.press('Control+a')
+  await button(p, 'Tools').click()
   await button(p, 'Merge PDFs').click()
   await expect(p.locator('dialog .merge-controls')).toContainText('61 pages')
   await expect(p.locator('.sheets .order-row')).toHaveCount(3)
@@ -1067,14 +1108,15 @@ test('link an unclassified exam and answer directly, rename, unlink and find mis
   const rows = p.locator('.file-row')
   await rows.nth(0).getByRole('checkbox').check()
   await rows.nth(1).getByRole('checkbox').check()
+  await button(p, 'Tools').click()
   await button(p, 'Link solution').click()
   const dialog = p.locator('dialog')
   await dialog.getByRole('button', { name: 'Exam', exact: true }).click()
   await expect(dialog).toContainText('exam1_solution.txt')
   await p.screenshot({ path: info.outputPath('exam.png') })
   await dialog.getByRole('button', { name: 'Link solution' }).click()
-  await expect(rows.nth(0)).toContainText('Analyse / exam')
-  await expect(rows.nth(1)).toContainText('Analyse / solution')
+  await expect(rows.nth(0)).toHaveAttribute('title', 'Folder · Analyse/exam')
+  await expect(rows.nth(1)).toHaveAttribute('title', 'Folder · Analyse/solution')
   await expect(rows.nth(1)).toContainText('Linked to exam1.txt')
   await button(p, 'Clear selection').click()
   await rows.first().dblclick()
@@ -1160,4 +1202,714 @@ test('draft restores the previous view on cancel and links only exact TD solutio
   await expect(p.getByPlaceholder(/Search files/)).toHaveValue('examen')
   await expect(p.locator('.file-row')).toHaveCount(1)
   await expect(folderRow(p, 'Algebre')).toHaveCount(0)
+})
+
+const fileRow = (p: Page, name: string) =>
+  p.locator('.file-row').filter({ has: p.getByRole('checkbox', { name: 'Select ' + name, exact: true }) })
+
+test('French switches in place and preserves the draft, labels, undo and original ZIP paths', async ({
+  page: p,
+}) => {
+  const names = [
+    'Analyse_TD1.txt',
+    'Analyse_TD1_corrige.txt',
+    'ExamenRattrapage.txt',
+    'scan.txt',
+    'review.txt',
+  ]
+  await upload(p, names)
+  await button(p, 'Decide later · review.txt').click()
+  await button(p, 'Auto-organize').click()
+  await chooseType(p, names[2], 'TD')
+  await button(p, 'Français').click()
+  await expect(p.locator('html')).toHaveAttribute('lang', 'fr')
+  await expect(p).toHaveTitle(/Organisation des fichiers/)
+  await expect(p.getByRole('status')).toHaveText('Enregistré localement')
+  await expect(p.locator('.draft-bar')).toContainText('Dossiers proposés')
+  await expect(p.locator('.file-row .type-chip')).toHaveText(['TD', 'Corrigé', 'TD', 'Autre'])
+  await expect(folderRow(p, 'Analyse/solution')).toContainText('Corrigé')
+  await expect(folderRow(p, 'Others')).toContainText('Autres')
+  await expect(p.locator('.file-row').first()).toContainText('Associé à Analyse_TD1_corrige.txt')
+  await button(p, 'Outils').click()
+  await expect(p.locator('.explorer-head .popup button')).toHaveText([
+    'Fusionner des PDF',
+    'Associer un corrigé',
+    'Grouper par extension',
+  ])
+  await p.keyboard.press('Escape')
+  await p.reload()
+  await button(p, 'Annuler').click()
+  await expect(p.locator('.file-row .type-chip').nth(2)).toHaveText('Examen')
+  await button(p, 'Valider et vérifier le ZIP').click()
+  await expect(p.getByRole('alert')).toContainText('À trier plus tard')
+  const zip = await exportZip(p, 'Télécharger le ZIP')
+  expect(Object.keys(zip.files)).toEqual([
+    'Analyse/td/' + names[0],
+    'Analyse/solution/' + names[1],
+    'exam/' + names[2],
+    'Others/' + names[3],
+    'Decide later/' + names[4],
+  ])
+  await button(p, 'English').click()
+  await expect(p.getByRole('status')).toHaveText('Saved locally')
+  await expect(folderRow(p, 'Analyse/solution')).toContainText('Solution')
+  await expect(p.locator('.file-row')).toHaveCount(4)
+})
+
+test('French laptop layout fits selection controls and keeps PDF position when switching languages', async ({
+  page: p,
+}, info) => {
+  await button(p, 'Français').click()
+  await expect(p.locator('h1')).toHaveText('Organisez vos fichiers de cours')
+  await button(p, 'Essayer avec des exemples').click()
+  await button(p, 'Page suivante').click()
+  await button(p, 'English').click()
+  await expect(p.locator('.pager')).toContainText('2 / 2')
+  await button(p, 'Français').click()
+  await p.locator('.table-head input').check()
+  await p.evaluate(() => document.fonts.ready)
+  for (const width of [1081, 1120, 1180, 1280, 1366, 1440, 1600]) {
+    await p.setViewportSize({ width, height: 720 })
+    await p.locator('.explorer-head').hover()
+    await expect(button(p, 'Nouveau dossier')).toBeInViewport()
+    await expect(button(p, 'Plus d’options')).toBeInViewport({ ratio: 1 })
+    expect(
+      await p
+        .locator('header, .explorer-head, .center, .actions')
+        .evaluateAll((elements) =>
+          elements.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.className),
+        ),
+    ).toEqual([])
+    if (width === 1280) await p.screenshot({ path: info.outputPath('fr-laptop.png') })
+  }
+})
+
+test('the laptop explorer expands vertically and exposes file actions on hover and focus', async ({
+  page: p,
+}, info) => {
+  await p.setViewportSize({ width: 1280, height: 720 })
+  await sample(p)
+  await p.locator('.center-head').hover()
+  const actions = p.locator('.explorer-actions')
+  await expect(actions).toHaveCSS('opacity', '0')
+  await expect(p.locator('.table-head')).not.toContainText('Folder in ZIP')
+  await expect(p.locator('.folder-link, .utilities, .create-actions')).toHaveCount(0)
+  expect((await p.locator('.tree-scroll').boundingBox())!.height).toBeGreaterThan(385)
+  await expect(button(p, 'Merge PDFs')).toHaveCount(0)
+  await button(p, 'Tools').click()
+  await expect(p.locator('.explorer-head .popup button')).toHaveText([
+    'Merge PDFs',
+    'Link solution',
+    'Group by extension',
+  ])
+  await p.screenshot({ path: info.outputPath('explorer-tools.png') })
+  await p.keyboard.press('Escape')
+  await p.locator('.center-head').hover()
+  await p.keyboard.press('Shift+Tab')
+  await expect(button(p, 'Collapse folders')).toBeFocused()
+  await expect(actions).toHaveCSS('opacity', '1')
+  await p.locator('.tree-scroll').hover()
+  await expect(button(p, 'New file')).toBeVisible()
+  await expect(button(p, 'New folder')).toBeVisible()
+  await expect(button(p, 'Add course')).toBeVisible()
+})
+
+test('explorer new file imports into the open folder and creates an undoable UTF-8 text note', async ({
+  page: p,
+}) => {
+  await button(p, 'Set up folders first').click()
+  await newFolder(p, 'Semestre')
+  await folderRow(p, 'Semestre').locator('.course-title').click()
+  await p.locator('.explorer-head').hover()
+  await button(p, 'New file').click()
+  await button(p, 'New text file').click()
+  await p.getByLabel('File name').fill('CON')
+  await expect(button(p, 'Create file')).toBeDisabled()
+  await p.getByLabel('File name').fill('Révision.txt')
+  await p.getByLabel('Text (optional)').fill('Série 2 – إعادة')
+  await button(p, 'Create file').click()
+  await expect(fileRow(p, 'Révision.txt')).toHaveAttribute('title', 'Folder · Semestre')
+  await button(p, 'Undo').click()
+  await expect(p.locator('.file-row')).toHaveCount(0)
+  await button(p, 'Redo').click()
+  await p.locator('.explorer-head').hover()
+  await button(p, 'New file').click()
+  const picker = p.waitForEvent('filechooser')
+  await button(p, 'Choose files').click()
+  await (await picker).setFiles([file('EM1_TD2.txt')])
+  await expect(folderRow(p, 'Semestre').locator('.folder-count')).toHaveText('2')
+  await button(p, 'Export ZIP').click()
+  const zip = await exportZip(p)
+  expect(await zip.file('Semestre/Révision.txt')!.async('text')).toBe('Série 2 – إعادة')
+  expect(await zip.file('Semestre/EM1_TD2.txt')!.async('text')).toBe('EM1_TD2.txt')
+})
+
+async function chooseType(p: Page, name: string, type: string) {
+  const row = fileRow(p, name)
+  await row.locator('.type-chip').click()
+  await row.locator('.popup').getByRole('button', { name: type, exact: true }).click()
+}
+
+test('color labels suggest types on import and manual choices survive reload, sorting and export', async ({
+  page: p,
+}, info) => {
+  const names = ['EM1_cours.txt', 'EM1_série2.txt', 'EM1_série2_corrigé.txt', 'EM1_ER.txt', 'scan.txt']
+  await upload(p, names)
+  const chips = p.locator('.file-row .type-chip')
+  await expect(chips).toHaveText(['Cours', 'TD', 'Solution', 'Exam', 'Other'])
+  const colors = await chips.evaluateAll((buttons) => buttons.map((el) => getComputedStyle(el).color))
+  expect(new Set(colors).size).toBe(5)
+  await expect(folderRow(p, 'Unsorted').locator('.folder-count')).toHaveText('5')
+  await button(p, 'Filter').click()
+  await button(p, 'Exercises (TD)').click()
+  await expect(chips).toHaveText(['TD'])
+  await button(p, 'Remove filter Exercises (TD)').click()
+  await fileRow(p, names[0]).getByRole('checkbox').check()
+  await chooseType(p, names[3], 'Cours')
+  await chooseType(p, names[4], 'TD')
+  await expect(p.locator('.preview-title')).toContainText(names[0])
+  await expect(p.locator('.file-row.selected')).toHaveCount(1)
+  await expect(chips).toHaveText(['Cours', 'TD', 'Solution', 'Cours', 'TD'])
+  await expect(fileRow(p, names[4])).toHaveAttribute('title', 'Folder · Unsorted')
+  await expect(button(p, 'Pin to match ' + names[4])).toBeVisible()
+  await p.screenshot({ path: info.outputPath('type-labels.png') })
+  await expect(p.getByRole('status')).toContainText('Saved locally')
+  await p.reload()
+  await expect(chips.nth(3)).toHaveAccessibleName(/Cours · Set by you/)
+  await button(p, 'Undo').click()
+  await expect(chips.last()).toHaveText('Other')
+  await button(p, 'Redo').click()
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, names[1])).toContainText('Linked to ' + names[2])
+  await expect(fileRow(p, names[3])).toHaveAttribute('title', 'Folder · EM 1/cours')
+  await button(p, 'Approve & review ZIP').click()
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toEqual(
+    names.map((name, i) => ['EM 1/cours', 'EM 1/td', 'EM 1/solution', 'EM 1/cours', 'td'][i] + '/' + name),
+  )
+  expect(await zip.file('td/scan.txt')!.async('text')).toBe('scan.txt')
+})
+
+test('changing color clears stale pins and Auto-detect restores suggestions even after choosing Other', async ({
+  page: p,
+}) => {
+  const td = 'Analyse_TD1.txt'
+  const ambiguous = 'Analyse_exam_TD2.txt'
+  await upload(p, [td, ambiguous])
+  await button(p, 'Pin to match ' + td).click()
+  await chooseType(p, td, 'TD')
+  await expect(p.locator('.pin-item')).toHaveCount(1)
+  await chooseType(p, td, 'Other')
+  await expect(p.locator('.pin-item')).toHaveCount(0)
+  await expect(button(p, 'Pin to match ' + td)).toHaveCount(0)
+  await chooseType(p, ambiguous, 'Exam')
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, td)).toHaveAttribute('title', 'Folder · Analyse/other')
+  await expect(fileRow(p, ambiguous)).toHaveAttribute('title', 'Folder · Analyse/exam')
+  await chooseType(p, td, 'Auto-detect')
+  await expect(fileRow(p, td)).toHaveAttribute('title', 'Folder · Analyse/td')
+  await button(p, 'Cancel preview').click()
+  await expect(fileRow(p, td).locator('.type-chip')).toHaveText('Other')
+  await chooseType(p, td, 'Auto-detect')
+  await expect(fileRow(p, td).locator('.type-chip')).toHaveText('TD')
+  await expect(button(p, 'Pin to match ' + td)).toBeVisible()
+})
+
+test('color corrections inside the draft update only the chosen destinations and preserve undo', async ({
+  page: p,
+}) => {
+  const [td, solution, scan] = ['Analyse_TD1.txt', 'Analyse_TD1_corrige.txt', 'scan.txt']
+  await upload(p, [td, solution, scan])
+  await button(p, 'Auto-organize').click()
+  await chooseType(p, scan, 'Exam')
+  await expect(fileRow(p, scan)).toHaveAttribute('title', 'Folder · exam')
+  await expect(button(p, '1 in Others')).toHaveCount(0)
+  await chooseType(p, solution, 'Cours')
+  await expect(fileRow(p, solution)).toHaveAttribute('title', 'Folder · Analyse/cours')
+  await expect(fileRow(p, td)).toContainText('No solution')
+  await button(p, 'Undo').click()
+  await expect(fileRow(p, td)).toContainText('Linked to ' + solution)
+  await expect(fileRow(p, scan)).toHaveAttribute('title', 'Folder · exam')
+  await button(p, 'Approve & review ZIP').click()
+  await button(p, 'Cancel').click()
+  await chooseType(p, scan, 'TD')
+  await expect(fileRow(p, scan)).toHaveAttribute('title', 'Folder · td')
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, scan)).toHaveAttribute('title', 'Folder · td')
+})
+
+test('phone type menu supports bulk edits, custom categories and keyboard dismissal without overflow', async ({
+  page: p,
+}, info) => {
+  await p.setViewportSize({ width: 375, height: 740 })
+  await upload(p, ['TD1.txt', 'ER.txt', 'scan.txt'])
+  await button(p, 'Filter').click()
+  await button(p, 'Add category').click()
+  await p.getByLabel('Category name').fill('Lab reports')
+  await p.getByLabel('Category name').press('Enter')
+  await button(p, 'Light mode').click()
+  const chips = p.locator('.file-row .type-chip')
+  await chips.first().press('Enter')
+  await expect(p.locator('.file-type .popup')).toBeInViewport({ ratio: 1 })
+  await p.keyboard.press('Escape')
+  await expect(chips.first()).toBeFocused()
+  await p.locator('.table-head input').check()
+  const menu = button(p, 'Change type for 3 selected files')
+  await menu.click()
+  await expect(p.locator('.actions .popup')).toBeInViewport({ ratio: 1 })
+  await p.screenshot({ path: info.outputPath('mobile-types.png') })
+  await p.locator('.actions .popup').getByRole('button', { name: 'Lab reports' }).click()
+  await expect(chips).toHaveText(['Lab reports', 'Lab reports', 'Lab reports'])
+  await button(p, 'Undo').click()
+  await expect(chips).toHaveText(['TD', 'Exam', 'Other'])
+  await p.setViewportSize({ width: 320, height: 568 })
+  await menu.click()
+  await p.locator('.actions .popup').getByRole('button', { name: 'Solution' }).click()
+  await expect(chips).toHaveText(['Solution', 'Solution', 'Solution'])
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+})
+
+test('a manual label uses an unambiguous course discovered elsewhere in the same import', async ({
+  page: p,
+}) => {
+  const names = ['EM1_scan.txt', 'EM1_EM2_scan.txt', 'EM1_TD1.txt', 'EM2_cours.txt', 'EM2_scan.txt']
+  await upload(p, names)
+  for (const name of [names[0], names[1], names[4]]) await chooseType(p, name, 'Exam')
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, names[0])).toHaveAttribute('title', 'Folder · EM 1/exam')
+  await expect(fileRow(p, names[1])).toHaveAttribute('title', 'Folder · exam')
+  await expect(fileRow(p, names[4])).toHaveAttribute('title', 'Folder · EM 2/exam')
+})
+
+test('a PDF can be labeled from the phone and full-screen preview without leaving its page', async ({
+  page: p,
+}, info) => {
+  await p.setViewportSize({ width: 320, height: 568 })
+  await sample(p)
+  await button(p, 'Preview Analyse_TD1.pdf').click()
+  const chip = p.locator('.preview-title .type-chip')
+  await expect(chip).toHaveText('TD')
+  await button(p, 'Next page').click()
+  await chip.click()
+  await expect(p.locator('.preview-title .popup')).toBeInViewport({ ratio: 1 })
+  await p.locator('.preview-title .popup').getByRole('button', { name: 'Exam' }).click()
+  await expect(p.locator('.pager')).toContainText('2 / 2')
+  await expect(chip).toHaveText('Exam')
+  await p.screenshot({ path: info.outputPath('type-preview.png') })
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  await button(p, 'Files').click()
+  await expect(fileRow(p, 'Analyse_TD1.pdf').locator('.type-chip')).toHaveText('Exam')
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await button(p, 'Expand preview').click()
+  await chip.click()
+  await p.keyboard.press('Escape')
+  await expect(p.locator('.preview.full')).toBeVisible()
+  await chip.click()
+  await p.locator('.preview-title .popup').getByRole('button', { name: 'Auto-detect' }).click()
+  await expect(chip).toHaveText('TD')
+  await button(p, 'Close expanded preview').click()
+  await expect(fileRow(p, 'Analyse_TD1.pdf').locator('.type-chip')).toHaveText('TD')
+})
+
+test('French markers, reversed course names and unique correction links survive export', async ({
+  page: p,
+}) => {
+  const names = [
+    'TD1_Analyse.txt',
+    'Analyse_TD1_corrige.txt',
+    'Mécanique_série2.txt',
+    'TP3_Physique.txt',
+    'DS4_Algèbre.txt',
+    'Algèbre_DS4_Corrigé.txt',
+    'Droit_partiel.txt',
+    'rattrapage_Économie.txt',
+    'Analyse_exam_TD.txt',
+  ]
+  await upload(p, names)
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, names[0])).toContainText('Linked to Analyse_TD1_corrige.txt')
+  await expect(fileRow(p, names[5])).toContainText('Linked to DS4_Algèbre.txt')
+  await expect(button(p, '1 in Others')).toBeVisible()
+  await fileRow(p, names[8]).dragTo(folderRow(p, 'Analyse/td'))
+  await button(p, 'Approve & review ZIP').click()
+  const zip = await exportZip(p)
+  const paths = [
+    'Analyse/td',
+    'Analyse/solution',
+    'Mécanique/td',
+    'Physique/td',
+    'Algèbre/exam',
+    'Algèbre/solution',
+    'Droit/exam',
+    'Économie/exam',
+    'Analyse/td',
+  ]
+  expect(Object.keys(zip.files)).toEqual(names.map((name, i) => paths[i] + '/' + name))
+})
+
+test('ambiguous corrections stay unlinked and a same-type drop leaves the pin intact', async ({
+  page: p,
+}) => {
+  const td = 'Analyse_TD1.txt'
+  const other = 'TD1_Analyse.txt'
+  const answer = 'Analyse_TD1_corrigé.txt'
+  await upload(p, [td, other, answer, 'Analyse_TD10.txt'])
+  await button(p, 'Auto-organize').click()
+  await expect(p.locator('.pair-note.unpaired')).toHaveCount(3)
+  await button(p, 'Pin to match ' + td).click()
+  await fileRow(p, other).dragTo(p.locator('.pin-item'))
+  await expect(p.locator('.pin-item')).toContainText(td)
+  await expect(fileRow(p, answer)).toContainText('Solves…')
+  await expect(p.locator('.pair-note.unpaired')).toHaveCount(3)
+})
+
+test('exam sessions and month names respect course labels and explicit categories', async ({ page: p }) => {
+  const cases = [
+    ['ExamenRattrapage.txt', 'exam'],
+    ['EM1_ExamenRattrapage.txt', 'EM 1/exam'],
+    ['ER_EM2.txt', 'EM 2/exam'],
+    ['ER_EM2_corrigé.txt', 'EM 2/solution'],
+    ['Analyse_Normal.txt', 'Analyse/exam'],
+    ['Physique_session_normale_juin_2025.txt', 'Physique/exam'],
+    ['Février_2025_Mécanique.txt', 'Mécanique/exam'],
+    ['EM2_August2024.txt', 'EM 2/exam'],
+    ['EM1_غشت_2026.txt', 'EM 1/exam'],
+    ['EM1_TD2_juin.txt', 'EM 1/td'],
+    ['EM2_Mai_cours.txt', 'EM 2/cours'],
+    ['1er_semestre.txt', 'Others'],
+    ['dossier.txt', 'Others'],
+  ]
+  await upload(
+    p,
+    cases.map(([name]) => name),
+  )
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, 'ER_EM2.txt')).toContainText('Linked to ER_EM2_corrigé.txt')
+  await button(p, 'Approve & review ZIP').click()
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toEqual(cases.map(([name, path]) => path + '/' + name))
+})
+
+test('dropping EM 2 onto EM 1 merges categories, links, pins and tray destinations in one undo step', async ({
+  page: p,
+}) => {
+  const names = [
+    'EM1_TD1.txt',
+    'EM1_normal.txt',
+    'EM2_TD2.txt',
+    'EM2_TD2_corrigé.txt',
+    'EM2_ER.txt',
+    'EM2_cours1.txt',
+    'EM2_cours2.txt',
+  ]
+  await upload(p, names)
+  await button(p, 'Auto-organize').click()
+  await button(p, 'Approve & review ZIP').click()
+  await button(p, 'Cancel').click()
+  await button(p, 'Pin to match EM2_ER.txt').click()
+  await button(p, 'Decide later · EM2_cours2.txt').click()
+  await folderRow(p, 'EM 2/td').locator('.course-title').click()
+  await folderRow(p, 'EM 2').dragTo(folderRow(p, 'EM 1'))
+  await expect(folderRow(p, 'EM 2')).toHaveCount(0)
+  await expect(folderRow(p, 'EM 1/EM 2')).toHaveCount(0)
+  await expect(p.locator('h1')).toContainText('EM 1 / td')
+  await expect(fileRow(p, names[2])).toContainText('Linked to ' + names[3])
+  await expect(p.locator('.pin-item')).toContainText('EM 1')
+  await expect(p.locator('.tray-item')).toContainText('EM 1/cours')
+  for (const [type, count] of [
+    ['td', '2'],
+    ['exam', '2'],
+    ['cours', '1'],
+    ['solution', '1'],
+  ])
+    await expect(folderRow(p, 'EM 1/' + type).locator('.folder-count')).toHaveText(count)
+  await expect(p.getByRole('status')).toHaveText('Saved locally')
+  await p.reload()
+  await expect(folderRow(p, 'EM 1').locator('.course-count')).toHaveText('6')
+  await button(p, 'Undo').click()
+  await expect(folderRow(p, 'EM 2').locator('.course-count')).toHaveText('4')
+  await expect(p.locator('.pin-item')).toContainText('EM 2')
+  await expect(p.locator('.tray-item')).toContainText('EM 2/cours')
+  await button(p, 'Redo').click()
+  await button(p, 'Return').click()
+  await button(p, 'Export ZIP').click()
+  const zip = await exportZip(p)
+  const types = ['td', 'exam', 'td', 'solution', 'exam', 'cours', 'cours']
+  expect(Object.keys(zip.files)).toEqual(names.map((name, i) => 'EM 1/' + types[i] + '/' + name))
+  for (const path of Object.keys(zip.files))
+    expect(await zip.file(path)!.async('text')).toBe(path.split('/').at(-1))
+})
+
+test('Move folder merges courses with renamed categories, custom categories and clashing subfolders', async ({
+  page: p,
+}) => {
+  await upload(p, ['EM1_TD1.txt', 'EM2_TD2.txt', 'EM2_Lab.txt'])
+  await button(p, 'Filter').click()
+  await button(p, 'Add category').click()
+  await p.getByLabel('Category name').fill('Lab')
+  await button(p, 'Add category').click()
+  await button(p, 'Auto-organize').click()
+  for (const i of [1, 2]) {
+    const parent = 'EM ' + i + '/td'
+    await folderRow(p, parent).locator('.menu > button').click()
+    await button(p, 'New subfolder').click()
+    await p.getByLabel('Folder name').fill('Week')
+    await button(p, 'Save').click()
+    await fileRow(p, 'EM' + i + '_TD' + i + '.txt').dragTo(folderRow(p, parent + '/Week'))
+  }
+  await folderRow(p, 'EM 2/td').locator('.course-title').press('F2')
+  await p.getByLabel('Folder name').fill('Exercises')
+  await button(p, 'Save').click()
+  await button(p, 'Course options for EM 2').click()
+  await button(p, 'Move folder').click()
+  await p.getByLabel('Inside').selectOption({ label: 'EM 1' })
+  await button(p, 'Merge courses').click()
+  await expect(folderRow(p, 'EM 2')).toHaveCount(0)
+  await button(p, 'Approve & review ZIP').click()
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toEqual([
+    'EM 1/td/Week/EM1_TD1.txt',
+    'EM 1/td/Week (2)/EM2_TD2.txt',
+    'EM 1/Lab/EM2_Lab.txt',
+  ])
+})
+
+test('pins leave selection and preview alone, rank only opposite pins and undo both sides of a link', async ({
+  page: p,
+}, info) => {
+  const [td, exam, answer, other, unpinned] = [
+    'Analyse_TD01.txt',
+    'Physique_DS1.txt',
+    'Analyse_Corrigé1.txt',
+    'Physique_Solution2.txt',
+    'Analyse_TD2.txt',
+  ]
+  await upload(p, [td, exam, answer, other, unpinned])
+  await button(p, 'Auto-organize').click()
+  await fileRow(p, unpinned).getByRole('checkbox').check()
+  await button(p, 'Pin to match ' + td).click()
+  await expect(fileRow(p, td).getByRole('checkbox')).not.toBeChecked()
+  await expect(fileRow(p, unpinned).getByRole('checkbox')).toBeChecked()
+  await expect(p.locator('.preview-title')).toContainText(unpinned)
+  await expect(fileRow(p, td)).toHaveAttribute('title', 'Folder · Analyse/td')
+  const pins = p.locator('.pin-item')
+  await expect(pins).toHaveCount(1)
+  await button(p, 'Undo').click()
+  await expect(pins).toHaveCount(0)
+  await button(p, 'Redo').click()
+  await button(p, 'Pin to match ' + exam).click()
+  await button(p, 'Pin to match ' + answer).click()
+  await expect(pins).toHaveCount(3)
+  await expect(pins.first()).toContainText('Solution')
+  await expect(pins.nth(1)).toContainText('Exam')
+  await expect(pins.last()).toContainText('TD')
+  await fileRow(p, answer).getByRole('button', { name: 'Solves…' }).click()
+  const choices = p.locator('.match-options button')
+  await expect(choices).toHaveCount(2)
+  await expect(choices.first()).toContainText(td)
+  await expect(choices.first()).toContainText('Likely match')
+  await expect(choices.last()).toContainText(exam)
+  await expect(choices.last()).not.toContainText('Likely match')
+  await p.screenshot({ path: info.outputPath('matches.png') })
+  await choices.first().click()
+  await expect(fileRow(p, td)).toContainText('Linked to Analyse_TD01_solution.txt')
+  await expect(pins).toHaveCount(1)
+  await expect(fileRow(p, td).locator('.pin-toggle')).toHaveCount(0)
+  await expect(fileRow(p, answer).locator('.pin-toggle')).toHaveCount(0)
+  await button(p, 'Undo').click()
+  await expect(pins).toHaveCount(3)
+  await fileRow(p, exam).getByRole('button', { name: 'Solved by…' }).click()
+  await expect(choices).toHaveCount(1)
+  await expect(choices.first()).toContainText(answer)
+  await choices.first().click()
+  await expect(fileRow(p, exam)).toContainText('Linked to Physique_DS1_solution.txt')
+  await expect(fileRow(p, answer)).toHaveAttribute('title', 'Folder · Physique/solution')
+  await expect(pins).toHaveCount(1)
+  await expect(pins).toContainText(td)
+})
+
+test('pins work before filing, prevent automatic links and accept drops in both directions', async ({
+  page: p,
+}, info) => {
+  await sample(p)
+  const td = 'Analyse_TD1.pdf'
+  const answer = 'Analyse_TD1_solution.jpg'
+  const pins = p.locator('.pin-item')
+  await button(p, 'Pin to match ' + td).click()
+  await expect(pins.locator('canvas')).toHaveAttribute('width', '150')
+  await button(p, 'Auto-organize').click()
+  await expect(fileRow(p, answer)).toContainText('Solves…')
+  await expect(pins).toContainText('Analyse')
+  await fileRow(p, '54547256.png').dragTo(p.getByRole('region', { name: 'Decide later' }))
+  await expect(p.getByRole('status')).toHaveText('Saved locally')
+  await p.reload()
+  await expect(pins).toHaveCount(1)
+  await expect(p.locator('.tray-item')).toHaveCount(1)
+  await expect(pins.locator('canvas')).toHaveAttribute('width', '150')
+  await p.screenshot({ path: info.outputPath('waiting.png') })
+  await fileRow(p, answer).dragTo(pins.first())
+  await expect(fileRow(p, td)).toContainText('Linked to ' + answer)
+  await expect(pins).toHaveCount(0)
+  await button(p, 'Undo').click()
+  await pins.getByRole('button', { name: 'Unpin ' + td }).click()
+  await button(p, 'Pin to match ' + answer).click()
+  await fileRow(p, td).dragTo(pins.first())
+  await expect(fileRow(p, answer)).toContainText('Linked to ' + td)
+  await expect(pins).toHaveCount(0)
+  await button(p, 'Approve & review ZIP').click()
+  await expect(p.getByRole('alert')).toContainText('1 file is still in Decide later')
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toContain('Decide later/54547256.png')
+})
+
+test('a changed category, removal or the original link dialog clears pins and undo restores them', async ({
+  page: p,
+}) => {
+  const td = 'Analyse_TD1.txt'
+  const solution = 'Analyse_Corrige1.txt'
+  await upload(p, [td, solution])
+  await button(p, 'Auto-organize').click()
+  await button(p, 'Pin to match ' + td).click()
+  const pins = p.locator('.pin-item')
+  await fileRow(p, td).dragTo(folderRow(p, 'Analyse/exam'))
+  await expect(pins).toHaveCount(0)
+  await expect(fileRow(p, td)).toHaveAttribute('title', 'Folder · Analyse/exam')
+  await button(p, 'Undo').click()
+  await expect(pins).toHaveCount(1)
+  await button(p, 'More options').click()
+  await button(p, 'Remove from session').click()
+  await expect(pins).toHaveCount(0)
+  await button(p, 'Undo').click()
+  await expect(pins).toHaveCount(1)
+  await button(p, 'Pin to match ' + solution).click()
+  await p.locator('.table-head input').check()
+  await button(p, 'Tools').click()
+  await button(p, 'Link solution').click()
+  await p.locator('dialog button.primary').click()
+  await expect(pins).toHaveCount(0)
+  await expect(fileRow(p, solution)).toContainText('Linked to ' + td)
+  await button(p, 'Undo').click()
+  await expect(pins).toHaveCount(2)
+  await button(p, 'Redo').click()
+  await expect(pins).toHaveCount(0)
+  await fileRow(p, solution)
+    .getByRole('button', { name: /^Decide later/ })
+    .click()
+  await fileRow(p, td).locator('.pair-note').click()
+  await button(p, 'Unlink solution').click()
+  await expect(fileRow(p, td)).toContainText('No solution')
+  await button(p, 'Undo').click()
+  await button(p, 'Return').click()
+  await expect(fileRow(p, solution)).toContainText('Linked to ' + td)
+})
+
+test('Decide later returns files, accepts folder drops, persists and clears with pins', async ({
+  page: p,
+}) => {
+  const [td, note, scan] = ['Analyse_TD1.txt', 'notes.txt', 'scan.txt']
+  await upload(p, [td, note, scan])
+  await newFolder(p, 'Week 1')
+  await fileRow(p, note).dragTo(folderRow(p, 'Week 1'))
+  await button(p, 'Pin to match ' + td).click()
+  const tray = p.getByRole('region', { name: 'Decide later' })
+  await button(p, 'Decide later · ' + note).click()
+  await expect(fileRow(p, note)).toHaveCount(0)
+  await expect(folderRow(p, 'Week 1').locator('.folder-count')).toHaveText('0')
+  await expect(tray.locator('.badge')).toHaveText('1')
+  await button(p, 'Return').click()
+  await expect(fileRow(p, note)).toHaveAttribute('title', 'Folder · Week 1')
+  await button(p, 'Undo').click()
+  await expect(tray).toContainText(note)
+  await tray.locator('.tray-item').dragTo(p.locator('.files'))
+  await expect(fileRow(p, note)).toHaveAttribute('title', 'Folder · Week 1')
+  await fileRow(p, scan).dragTo(tray)
+  await tray.locator('.tray-item').dragTo(folderRow(p, 'Week 1'))
+  await expect(fileRow(p, scan)).toHaveAttribute('title', 'Folder · Week 1')
+  await button(p, 'Undo').click()
+  await expect(p.getByRole('status')).toHaveText('Saved locally')
+  await p.reload()
+  await expect(p.locator('.pin-item')).toContainText(td)
+  await expect(tray).toContainText(scan)
+  await button(p, 'Move ' + scan).click()
+  await p.getByLabel('Destination folder').selectOption({ label: 'Week 1' })
+  await p.locator('dialog button.primary').click()
+  await expect(fileRow(p, scan)).toHaveAttribute('title', 'Folder · Week 1')
+  await expect(tray.locator('.badge')).toHaveText('0')
+  await button(p, 'Undo').click()
+  await expect(tray).toContainText(scan)
+  await button(p, 'Clear session').click()
+  await p.locator('button.destructive').click()
+  await expect(button(p, 'Try sample files')).toBeVisible()
+  await p.reload()
+  await upload(p, [td, note, scan])
+  await expect(tray.locator('.badge')).toHaveText('0')
+  await expect(p.locator('.pin-item')).toHaveCount(0)
+})
+
+test('Decide later excludes files from sorting but includes every byte in a tray-only ZIP', async ({
+  page: p,
+}) => {
+  await upload(p, ['Analyse_TD1.txt', 'other.txt', 'OTHER.txt'])
+  await newFolder(p, 'Decide later')
+  await button(p, 'Decide later · Analyse_TD1.txt').click()
+  await button(p, 'Auto-organize').click()
+  await expect(folderRow(p, 'Analyse')).toHaveCount(0)
+  await expect(p.locator('.tray-item')).toContainText('Analyse_TD1.txt')
+  await button(p, 'Cancel preview').click()
+  await p.locator('.table-head input').check()
+  await button(p, 'More options').click()
+  await p.locator('.actions .popup').getByRole('button', { name: 'Decide later' }).click()
+  await expect(p.locator('.file-row')).toHaveCount(0)
+  await expect(p.locator('.tray-item')).toHaveCount(3)
+  await button(p, 'Export ZIP').click()
+  await expect(p.getByRole('alert')).toContainText('3 files are still in Decide later')
+  await expect(p.getByRole('alert')).toContainText('Decide later (2)/')
+  const zip = await exportZip(p)
+  expect(Object.keys(zip.files)).toHaveLength(3)
+  expect(await zip.file('Decide later (2)/Analyse_TD1.txt')!.async('text')).toBe('Analyse_TD1.txt')
+  expect(await zip.file('Decide later (2)/other.txt')!.async('text')).toBe('other.txt')
+  expect(await zip.file('Decide later (2)/OTHER (2).txt')!.async('text')).toBe('OTHER.txt')
+  await button(p, 'Undo').click()
+  await expect(p.locator('.file-row')).toHaveCount(2)
+})
+
+test('phone drawers show counts, preview pins, return files and match an exam', async ({ page: p }, info) => {
+  await p.setViewportSize({ width: 320, height: 568 })
+  const [exam, answer, later] = ['Analyse_DS2.txt', 'Analyse_solution2.txt', 'scan.txt']
+  await upload(p, [exam, answer, later])
+  expect((await p.locator('.files').boundingBox())!.height).toBeGreaterThan(76)
+  await p.screenshot({ path: info.outputPath('mobile-initial.png') })
+  await p.setViewportSize({ width: 375, height: 740 })
+  await button(p, 'Auto-organize').click()
+  await button(p, 'Pin to match ' + answer).click()
+  await button(p, 'Decide later · ' + later).click()
+  await expect(p.locator('.review-panel')).toHaveCount(0)
+  const buttons = p.locator('.review-bar > button')
+  await expect(buttons.first()).toContainText('1')
+  await expect(buttons.last()).toContainText('1')
+  await p.screenshot({ path: info.outputPath('mobile-panel.png') })
+  await buttons.first().click()
+  const drawer = p.locator('dialog.drawer')
+  await expect(drawer).toContainText('Waiting for a match')
+  await expect(drawer).toContainText(answer)
+  await drawer.locator('.inspect').click()
+  await expect(p.locator('.preview-title')).toContainText(answer)
+  await button(p, 'Files').click()
+  await buttons.last().click()
+  await expect(drawer).toContainText(later)
+  const box = (await drawer.boundingBox())!
+  expect(Math.round(box.y + box.height)).toBe(740)
+  await p.screenshot({ path: info.outputPath('mobile-drawer.png') })
+  await button(p, 'Return').click()
+  await button(p, 'Close').click()
+  await expect(fileRow(p, later)).toBeVisible()
+  await fileRow(p, exam).getByRole('button', { name: 'Solved by…' }).click()
+  await expect(p.locator('.match-options button')).toContainText('Likely match')
+  await p.screenshot({ path: info.outputPath('mobile-match.png') })
+  await p.locator('.match-options button').click()
+  await expect(fileRow(p, answer)).toContainText('Linked to ' + exam)
+  await expect(buttons.first()).toContainText('0')
+  await p.setViewportSize({ width: 320, height: 568 })
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  await p.screenshot({ path: info.outputPath('mobile-small.png') })
 })

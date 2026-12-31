@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { empty, type Workspace } from './model'
+import { keepValidPins } from './matches'
 
 export interface Timeline {
   past: Workspace[]
@@ -24,7 +25,7 @@ export function useHistory(initial: History) {
   const commit = (change: Change) =>
     update((current) => {
       const { past, present } = current
-      const next = typeof change === 'function' ? change(present) : change
+      const next = keepValidPins(present, typeof change === 'function' ? change(present) : change)
       return present === next ? current : { past: [...past, present], present: next, future: [] }
     })
   const undo = () =>
@@ -47,7 +48,8 @@ export function useHistory(initial: History) {
           }
         : h,
     )
-  const preview = (present: Workspace) => set((s) => ({ ...s, draft: { past: [], present, future: [] } }))
+  const preview = (present: Workspace) =>
+    set((s) => ({ ...s, draft: { past: [], present: keepValidPins(s.present, present), future: [] } }))
   const cancel = () => set((s) => ({ ...s, draft: undefined }))
   const approve = () =>
     set((s) => (s.draft ? { past: [...s.past, s.present], present: s.draft.present, future: [] } : s))
